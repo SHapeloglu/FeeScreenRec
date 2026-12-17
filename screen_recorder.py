@@ -1020,7 +1020,7 @@ def build_edit(segments, dst, quality=DEFAULT_QUALITY):
         parts.append("".join(f"[a{k}_{t}]" for k in range(N)) + f"concat=n={N}:v=0:a=1[aout{t}]")
         maps += ["-map", f"[aout{t}]"]
 
-    titles = TRACK_TITLES_3 if n_audio == 3 else [f"Ses {t + 1}" for t in range(n_audio)]
+    titles = TRACK_TITLES_3 if n_audio == 3 else [f"{t('track.n', 'Ses')} {i + 1}" for i in range(n_audio)]
     cmd += ["-filter_complex", ";".join(parts)] + maps
     for t in range(n_audio):
         cmd += [f"-metadata:s:a:{t}", f"title={titles[t]}"]
@@ -1039,7 +1039,7 @@ class TrimWindow(tk.Toplevel):
 
     def __init__(self, master, initial_path=None):
         super().__init__(master)
-        self.title("Kayıt Düzenle (Kırp / Birleştir)")
+        self.title(t("trim.title", "Kayıt Düzenle (Kırp / Birleştir)"))
         self.resizable(False, False)
         self.transient(master)
         self.sources = {}  # kaynak yolu -> süre (sn)
@@ -1047,43 +1047,43 @@ class TrimWindow(tk.Toplevel):
         self.src_var = tk.StringVar(value="")
         self.start_var = tk.StringVar(value="00:00:00.00")
         self.end_var = tk.StringVar(value="00:00:00.00")
-        self.info_var = tk.StringVar(value="Önce bir kayıt kaynağı ekleyin.")
+        self.info_var = tk.StringVar(value=t("trim.info0", "Önce bir kayıt kaynağı ekleyin."))
 
         frm = ttk.Frame(self, padding=12)
         frm.pack(fill="both", expand=True)
         pad = {"padx": 6, "pady": 4}
-        ttk.Label(frm, text="Kaynak:").grid(row=0, column=0, sticky="w", **pad)
+        ttk.Label(frm, text=t("trim.source", "Kaynak:")).grid(row=0, column=0, sticky="w", **pad)
         self.src_combo = ttk.Combobox(frm, textvariable=self.src_var, state="readonly", width=50)
         self.src_combo.grid(row=0, column=1, **pad)
         self.src_combo.bind("<<ComboboxSelected>>", lambda e: self._on_source_change())
-        ttk.Button(frm, text="Kaynak ekle...", command=self._browse).grid(row=0, column=2, **pad)
+        ttk.Button(frm, text=t("trim.add_source", "Kaynak ekle..."), command=self._browse).grid(row=0, column=2, **pad)
 
-        ttk.Label(frm, text="Başlangıç:").grid(row=1, column=0, sticky="w", **pad)
+        ttk.Label(frm, text=t("trim.start", "Başlangıç:")).grid(row=1, column=0, sticky="w", **pad)
         ttk.Entry(frm, textvariable=self.start_var, width=16).grid(row=1, column=1, sticky="w", **pad)
-        ttk.Label(frm, text="Bitiş:").grid(row=2, column=0, sticky="w", **pad)
+        ttk.Label(frm, text=t("trim.end", "Bitiş:")).grid(row=2, column=0, sticky="w", **pad)
         ttk.Entry(frm, textvariable=self.end_var, width=16).grid(row=2, column=1, sticky="w", **pad)
-        ttk.Button(frm, text="Parça ekle", command=self._add_segment).grid(row=2, column=2, **pad)
-        ttk.Label(frm, text="Saniye (12.5) veya SS:SS / DD:SS.ms biçiminde girin.",
+        ttk.Button(frm, text=t("trim.add_seg", "Parça ekle"), command=self._add_segment).grid(row=2, column=2, **pad)
+        ttk.Label(frm, text=t("trim.hint", "Saniye (12.5) veya SS:SS / DD:SS.ms biçiminde girin."),
                   foreground="gray").grid(row=3, column=0, columnspan=3, sticky="w", **pad)
         ttk.Label(frm, textvariable=self.info_var).grid(row=4, column=0, columnspan=3, sticky="w", **pad)
 
-        ttk.Label(frm, text="Parçalar (bu sırayla birleştirilir):").grid(
+        ttk.Label(frm, text=t("trim.segs", "Parçalar (bu sırayla birleştirilir):")).grid(
             row=5, column=0, columnspan=3, sticky="w", **pad)
         self.listbox = tk.Listbox(frm, height=8, width=70)
         self.listbox.grid(row=6, column=0, columnspan=2, sticky="nsew", **pad)
         side = ttk.Frame(frm)
         side.grid(row=6, column=2, sticky="n", **pad)
-        ttk.Button(side, text="Yukarı", command=lambda: self._move(-1)).pack(fill="x", pady=2)
-        ttk.Button(side, text="Aşağı", command=lambda: self._move(1)).pack(fill="x", pady=2)
-        ttk.Button(side, text="Sil", command=self._remove).pack(fill="x", pady=2)
-        ttk.Button(side, text="Temizle", command=self._clear).pack(fill="x", pady=2)
+        ttk.Button(side, text=t("btn.up", "Yukarı"), command=lambda: self._move(-1)).pack(fill="x", pady=2)
+        ttk.Button(side, text=t("btn.down", "Aşağı"), command=lambda: self._move(1)).pack(fill="x", pady=2)
+        ttk.Button(side, text=t("btn.delete", "Sil"), command=self._remove).pack(fill="x", pady=2)
+        ttk.Button(side, text=t("btn.clear", "Temizle"), command=self._clear).pack(fill="x", pady=2)
 
         btns = ttk.Frame(frm)
         btns.grid(row=7, column=0, columnspan=3, pady=8)
         self.small_var = tk.BooleanVar(value=False)  # küçük boyutta kaydet (yeniden kodlar)
-        ttk.Checkbutton(btns, text="Küçük boyut", variable=self.small_var).pack(side="left", padx=4)
-        ttk.Button(btns, text="Kaydet (birleştir)", command=self._save).pack(side="left", padx=4)
-        ttk.Button(btns, text="Kapat", command=self.destroy).pack(side="left", padx=4)
+        ttk.Checkbutton(btns, text=t("chk.small", "Küçük boyut"), variable=self.small_var).pack(side="left", padx=4)
+        ttk.Button(btns, text=t("btn.save_merge", "Kaydet (birleştir)"), command=self._save).pack(side="left", padx=4)
+        ttk.Button(btns, text=t("btn.close", "Kapat"), command=self.destroy).pack(side="left", padx=4)
 
         if initial_path and os.path.exists(initial_path):
             self._add_source(initial_path)
@@ -1099,7 +1099,7 @@ class TrimWindow(tk.Toplevel):
             try:
                 duration = media_info(path)[0]
             except Exception as e:
-                messagebox.showerror("Hata", f"Dosya açılamadı:\n{e}", parent=self)
+                messagebox.showerror(t("title.error", "Hata"), t("err.open_file", "Dosya açılamadı:\n{e}").format(e=e), parent=self)
                 return
             self.sources[path] = duration
         self.src_combo.configure(values=list(self.sources))
@@ -1112,27 +1112,27 @@ class TrimWindow(tk.Toplevel):
             d = self.sources[path]
             self.start_var.set("00:00:00.00")
             self.end_var.set(format_time(d))
-            self.info_var.set(f"Seçili kaynak süresi: {format_time(d)}")
+            self.info_var.set(t("trim.src_len", "Seçili kaynak süresi: {d}").format(d=format_time(d)))
 
     def _add_segment(self):
         path = self.src_var.get()
         if path not in self.sources:
-            messagebox.showwarning("Uyarı", "Önce bir kaynak ekleyin.", parent=self)
+            messagebox.showwarning(t("title.warning", "Uyarı"), t("trim.need_src", "Önce bir kaynak ekleyin."), parent=self)
             return
         try:
             start = parse_time(self.start_var.get())
             end = parse_time(self.end_var.get())
         except ValueError:
-            messagebox.showerror("Hata", "Zaman biçimi geçersiz.", parent=self)
+            messagebox.showerror(t("title.error", "Hata"), t("err.time", "Zaman biçimi geçersiz."), parent=self)
             return
         dur = self.sources[path]
         if not (0 <= start < end <= dur + 0.05):
-            messagebox.showerror("Hata", "Aralık geçersiz: başlangıç bitişten önce ve "
-                                         f"süre içinde olmalı (0 - {format_time(dur)}).", parent=self)
+            messagebox.showerror(t("title.error", "Hata"), t("err.range", "Aralık geçersiz: başlangıç bitişten önce ve ") +
+                                         t("err.range2", "süre içinde olmalı (0 - {d}).").format(d=format_time(dur)), parent=self)
             return
         self.segments.append((path, start, min(end, dur)))
         self._refresh_list()
-        self.info_var.set(f"{len(self.segments)} parça hazır.")
+        self.info_var.set(t("trim.ready", "{n} parça hazır.").format(n=len(self.segments)))
 
     def _refresh_list(self):
         self.listbox.delete(0, "end")
@@ -1162,7 +1162,7 @@ class TrimWindow(tk.Toplevel):
 
     def _save(self):
         if not self.segments:
-            messagebox.showwarning("Uyarı", "Önce en az bir parça ekleyin.", parent=self)
+            messagebox.showwarning(t("title.warning", "Uyarı"), t("trim.need_seg", "Önce en az bir parça ekleyin."), parent=self)
             return
         base, _ = os.path.splitext(self.segments[0][0])
         dst = f"{base}_duzenlenmis.mp4"
@@ -1174,9 +1174,9 @@ class TrimWindow(tk.Toplevel):
         try:
             build_edit(list(self.segments), dst,
                        quality="Küçük" if self.small_var.get() else DEFAULT_QUALITY)
-            messagebox.showinfo("Tamam", f"Düzenlenmiş kayıt kaydedildi:\n{dst}", parent=self)
+            messagebox.showinfo(t("title.ok", "Tamam"), t("trim.saved", "Düzenlenmiş kayıt kaydedildi:\n{dst}").format(dst=dst), parent=self)
         except Exception as e:
-            messagebox.showerror("Hata", f"Düzenleme başarısız:\n{e}", parent=self)
+            messagebox.showerror(t("title.error", "Hata"), t("trim.failed", "Düzenleme başarısız:\n{e}").format(e=e), parent=self)
         finally:
             self.config(cursor="")
 
@@ -1253,12 +1253,12 @@ class DrawOverlay(tk.Toplevel):
 
     def _update_hint(self):
         name = self.color_var.get()
-        tool_name = next(n for k, n in TOOLS.values() if k == self.tool)
+        tool_name = t("tool." + self.tool, next(n for k, n in TOOLS.values() if k == self.tool))
         self.canvas.itemconfigure(
             self.hint,
-            text=f"Renk: {name}   Araç: {tool_name}   Metin: {self.size_var.get()}   "
-                 f"(1-5 renk | P/A/R/T araç | [ ] metin boyutu | Ctrl+Z geri al | "
-                 f"sağ tık temizle | Esc kapat)",
+            text=t("draw.hint", "Renk: {color}   Araç: {tool}   Metin: {size}   ").format(color=name, tool=tool_name, size=self.size_var.get()) +
+                 t("draw.hint2", "(1-5 renk | P/A/R/T araç | [ ] metin boyutu | Ctrl+Z geri al | ") +
+                 t("draw.hint3", "sağ tık temizle | Esc kapat)"),
             fill=DRAW_COLORS[name][0])
 
     def _to_canvas(self, x, y):
@@ -1490,7 +1490,7 @@ class WindowPicker(tk.Toplevel):
 
     def __init__(self, master):
         super().__init__(master)
-        self.title("Pencere seç")
+        self.title(t("pick.title", "Pencere seç"))
         self.transient(master)
         self.resizable(False, False)
         self.result = None
@@ -1500,9 +1500,9 @@ class WindowPicker(tk.Toplevel):
         self.listbox = tk.Listbox(frm, width=72, height=16)
         self.listbox.grid(row=0, column=0, columnspan=3, sticky="nsew")
         self.listbox.bind("<Double-Button-1>", lambda e: self._ok())
-        ttk.Button(frm, text="Yenile", command=self._refresh).grid(row=1, column=0, pady=8, sticky="w")
-        ttk.Button(frm, text="Seç", command=self._ok).grid(row=1, column=1, pady=8)
-        ttk.Button(frm, text="İptal", command=self.destroy).grid(row=1, column=2, pady=8, sticky="e")
+        ttk.Button(frm, text=t("btn.refresh", "Yenile"), command=self._refresh).grid(row=1, column=0, pady=8, sticky="w")
+        ttk.Button(frm, text=t("btn.pick", "Seç"), command=self._ok).grid(row=1, column=1, pady=8)
+        ttk.Button(frm, text=t("btn.cancel", "İptal"), command=self.destroy).grid(row=1, column=2, pady=8, sticky="e")
         self._refresh()
 
     def _refresh(self):
@@ -1614,7 +1614,7 @@ class App(tk.Tk):
         self.cam_pos_var = tk.StringVar(value="Sağ alt")
         self.cam_size_var = tk.StringVar(value="Orta")
         self.cam_shape_var = tk.StringVar(value="Dikdörtgen")
-        self.status_var = tk.StringVar(value="Hazır  (F9: başlat/durdur, F10: duraklat)")
+        self.status_var = tk.StringVar(value=t("status.ready", "Hazır  (F9: başlat/durdur, F10: duraklat)"))
         self.time_var = tk.StringVar(value="00:00:00")
 
         self.tray = None
@@ -1672,9 +1672,9 @@ class App(tk.Tk):
         # Ses kaynakları: açma/kapama, canlı seviye göstergesi, kazanç
         audio = ttk.LabelFrame(frm, text=t("frame.audio", "Ses (açık/kapalı, seviye, kazanç)"), padding=6)
         audio.grid(row=3, column=0, columnspan=3, sticky="we", padx=10, pady=6)
-        self.sys_meter = self._audio_row(audio, 0, "Sistem sesi (hoparlör)", self.sys_var,
+        self.sys_meter = self._audio_row(audio, 0, t("audio.sys", "Sistem sesi (hoparlör)"), self.sys_var,
                                          self.sys_gain, self.sys_pct)
-        self.mic_meter = self._audio_row(audio, 1, "Mikrofon", self.mic_var,
+        self.mic_meter = self._audio_row(audio, 1, t("audio.mic", "Mikrofon"), self.mic_var,
                                          self.mic_gain, self.mic_pct)
 
         ttk.Label(frm, text=t("lbl.folder", "Klasör:")).grid(row=4, column=0, sticky="w", **pad)
@@ -1758,20 +1758,20 @@ class App(tk.Tk):
             self._close_draw()
             return
         if self.recorder is None:
-            self.status_var.set("Çizim için önce kaydı başlatın.")
+            self.status_var.set(t("status.draw_first", "Çizim için önce kaydı başlatın."))
             return
         self.draw_overlay = DrawOverlay(self, self.recorder.grab_region,
                                         self.recorder.annotations, on_exit=self._close_draw,
                                         color_var=self.color_var, size_var=self.text_size_var,
                                         width_var=self.stroke_var)
-        self.status_var.set("Çizim açık: çizin (1-5: renk, sağ tık: temizle, Esc: kapat)")
+        self.status_var.set(t("status.draw_on", "Çizim açık: çizin (1-5: renk, sağ tık: temizle, Esc: kapat)"))
 
     def _close_draw(self):
         if self.draw_overlay is not None:
             self.draw_overlay.destroy()
             self.draw_overlay = None
         if self.recorder is not None:
-            self.status_var.set("Kaydediliyor")
+            self.status_var.set(t("status.recording_plain", "Kaydediliyor"))
 
     def clear_drawings(self):
         if self.recorder is not None:
@@ -1781,7 +1781,7 @@ class App(tk.Tk):
 
     def _open_trim(self):
         if self.recorder is not None:
-            messagebox.showinfo("Bilgi", "Kırpmadan önce kaydı durdurun.")
+            messagebox.showinfo(t("title.info", "Bilgi"), t("info.stop_first", "Kırpmadan önce kaydı durdurun."))
             return
         TrimWindow(self, self.last_output)
 
@@ -1792,15 +1792,15 @@ class App(tk.Tk):
         if sel.result:
             self.region = sel.result
             self.window_hwnd = None
-            self.region_var.set(f"{sel.result['width']}x{sel.result['height']} (bölge)")
+            self.region_var.set(f"{sel.result['width']}x{sel.result['height']} ({t('lbl.region', 'bölge')})")
         else:
-            self.status_var.set("Bölge seçimi iptal edildi (en az 50x50 sürükleyin).")
+            self.status_var.set(t("status.region_cancel", "Bölge seçimi iptal edildi (en az 50x50 sürükleyin)."))
 
     def _reveal_last(self):
         """Son kaydedilen dosyayı Dosya Gezgini'nde seçili olarak açar. Hiçbir yere yüklemez."""
         path = self.last_output
         if not path or not os.path.exists(path):
-            messagebox.showinfo("Bilgi", "Gösterilecek kayıt yok. Önce bir kayıt yapın.")
+            messagebox.showinfo(t("title.info", "Bilgi"), t("info.nothing_show", "Gösterilecek kayıt yok. Önce bir kayıt yapın."))
             return
         if sys.platform == "win32":
             subprocess.Popen(f'explorer /select,"{os.path.normpath(path)}"')
@@ -1811,26 +1811,26 @@ class App(tk.Tk):
         """Dili veritabanına kaydeder; arayüz bir sonraki açılışta yeni dille kurulur."""
         code = next(c for c, name in SUPPORTED_LANGS.items() if name == self.lang_var.get())
         set_language(code)
-        messagebox.showinfo("Dil", t("lbl.lang_note", "Dil değişikliği, uygulama yeniden açıldığında uygulanır."))
+        messagebox.showinfo(t("title.lang", "Dil"), t("lbl.lang_note", "Dil değişikliği, uygulama yeniden açıldığında uygulanır."))
 
     def _upload_drive(self):
         """Son kaydı Drive'a yükler; bağlantıyı yalnızca girilen Google hesapları açabilir."""
         path = self.last_output
         if not path or not os.path.exists(path):
-            messagebox.showinfo("Bilgi", "Yüklenecek kayıt yok. Önce bir kayıt yapın.")
+            messagebox.showinfo(t("title.info", "Bilgi"), t("info.nothing_up", "Yüklenecek kayıt yok. Önce bir kayıt yapın."))
             return
         if not GOOGLE_CLIENT_ID:
-            messagebox.showinfo("Bilgi", "Google Drive bağlantısı bu sürümde yapılandırılmamış.")
+            messagebox.showinfo(t("title.info", "Bilgi"), t("drive.disabled", "Google Drive bağlantısı bu sürümde yapılandırılmamış."))
             return
         raw = simpledialog.askstring(
-            "Paylaşılacak kişiler",
-            "Bağlantıyı açabilecek Google e-posta adreslerini yazın\n(virgülle ayırın):", parent=self)
+            t("drive.ask_title", "Paylaşılacak kişiler"),
+            t("drive.ask_prompt", "Bağlantıyı açabilecek Google e-posta adreslerini yazın\n(virgülle ayırın):"), parent=self)
         if not raw:
             return
         try:
             emails = parse_emails(raw)
         except ValueError as e:
-            messagebox.showerror("Hata", str(e))
+            messagebox.showerror(t("title.error", "Hata"), str(e))
             return
 
         result = {}
@@ -1841,7 +1841,7 @@ class App(tk.Tk):
             except Exception as e:
                 result["error"] = e
 
-        self.status_var.set("Drive'a yükleniyor... (tarayıcıda Google girişi istenebilir)")
+        self.status_var.set(t("drive.uploading", "Drive'a yükleniyor... (tarayıcıda Google girişi istenebilir)"))
         th = threading.Thread(target=worker, daemon=True)
         th.start()
         self._wait_drive(th, result, emails)
@@ -1851,17 +1851,17 @@ class App(tk.Tk):
             self.after(300, lambda: self._wait_drive(th, result, emails))
             return
         if "error" in result:
-            self.status_var.set("Drive yüklemesi başarısız.")
-            messagebox.showerror("Hata", f"Drive'a yüklenemedi:\n{result['error']}")
+            self.status_var.set(t("drive.fail_status", "Drive yüklemesi başarısız."))
+            messagebox.showerror(t("title.error", "Hata"), t("drive.failed", "Drive'a yüklenemedi:\n{err}").format(err=result['error']))
             return
         link = result.get("link") or ""
         self.clipboard_clear()
         self.clipboard_append(link)
-        self.status_var.set("Drive'a yüklendi; bağlantı panoya kopyalandı.")
+        self.status_var.set(t("drive.done_status", "Drive'a yüklendi; bağlantı panoya kopyalandı."))
         messagebox.showinfo(
-            "Tamam",
-            f"Yüklendi. Bağlantı panoya kopyalandı:\n{link}\n\n"
-            f"Yalnızca şu hesaplar açabilir: {', '.join(emails)}")
+            t("title.ok", "Tamam"),
+            t("drive.done", "Yüklendi. Bağlantı panoya kopyalandı:\n{link}\n\n").format(link=link) +
+            t("drive.only", "Yalnızca şu hesaplar açabilir: {emails}").format(emails=', '.join(emails)))
 
     def _pick_window(self):
         pick = WindowPicker(self)
@@ -1872,7 +1872,7 @@ class App(tk.Tk):
             self.window_hwnd = hwnd
             short = title if len(title) <= 26 else title[:23] + "..."
             self.region_var.set(f"Pencere: {short}")
-            self.status_var.set("Pencere bölge olarak alındı; pencere kayıt sırasında taşınırsa bölge sabit kalır.")
+            self.status_var.set(t("status.window_region", "Pencere bölge olarak alındı; pencere kayıt sırasında taşınırsa bölge sabit kalır."))
 
     def _reset_region(self):
         self.region = None
@@ -1921,12 +1921,12 @@ class App(tk.Tk):
             self.recorder.start()
         except Exception as e:
             self.recorder = None
-            messagebox.showerror("Hata", f"Kayıt başlatılamadı:\n{e}")
+            messagebox.showerror(t("title.error", "Hata"), t("err.start", "Kayıt başlatılamadı:\n{e}").format(e=e))
             return
 
         self.start_btn.config(text=t("btn.stop", "■ Durdur (F9)"))
         self.pause_btn.config(state="normal", text=t("btn.pause", "❚❚ Duraklat (F10)"))
-        self.status_var.set(f"Kaydediliyor → {name}  [{self.recorder.encoder}]")
+        self.status_var.set(t("status.recording", "Kaydediliyor → {name}  [{enc}]").format(name=name, enc=self.recorder.encoder))
         self._tick()
 
     def toggle_pause(self):
@@ -1935,11 +1935,11 @@ class App(tk.Tk):
         if self.recorder.paused:
             self.recorder.resume()
             self.pause_btn.config(text=t("btn.pause", "❚❚ Duraklat (F10)"))
-            self.status_var.set("Kaydediliyor")
+            self.status_var.set(t("status.recording_plain", "Kaydediliyor"))
         else:
             self.recorder.pause()
             self.pause_btn.config(text=t("btn.resume", "▶ Devam (F10)"))
-            self.status_var.set("Duraklatıldı")
+            self.status_var.set(t("status.paused", "Duraklatıldı"))
 
     # ---------------------------------------------------------- güncelleme
     def _start_update_check(self):
@@ -1968,18 +1968,18 @@ class App(tk.Tk):
 
     def _offer_update(self, info):
         if not messagebox.askyesno(
-                "Güncelleme",
-                f"Yeni sürüm {info['version']} var (şu an {APP_VERSION}).\n"
-                "İndirilip kurulsun mu? Uygulama kurulum sırasında kapanır."):
+                t("title.update", "Güncelleme"),
+                t("upd.offer", "Yeni sürüm {version} var (şu an {current}).\n").format(version=info['version'], current=APP_VERSION) +
+                t("upd.offer2", "İndirilip kurulsun mu? Uygulama kurulum sırasında kapanır.")):
             return
         dst = os.path.join(tempfile.gettempdir(), f"EkranSesKaydedici-Setup-{info['version']}.exe")
-        self.status_var.set("Güncelleme indiriliyor...")
+        self.status_var.set(t("upd.downloading", "Güncelleme indiriliyor..."))
         self.update()
         try:
             download_update(info, dst)
         except Exception as e:
-            self.status_var.set("Güncelleme indirilemedi.")
-            messagebox.showerror("Hata", f"Güncelleme indirilemedi:\n{e}")
+            self.status_var.set(t("upd.fail_status", "Güncelleme indirilemedi."))
+            messagebox.showerror(t("title.error", "Hata"), t("upd.failed", "Güncelleme indirilemedi:\n{e}").format(e=e))
             return
         subprocess.Popen([dst, "/SILENT", "/NORESTART"])
         self._quit_app()
@@ -1989,14 +1989,14 @@ class App(tk.Tk):
         """Başlangıç saatini ve süreyi doğrular; saat geçmişse ertesi güne kurar."""
         m = re.fullmatch(r"\s*(\d{1,2}):(\d{2})\s*", self.sched_start_var.get())
         if not m or int(m[1]) > 23 or int(m[2]) > 59:
-            messagebox.showerror("Hata", "Başlangıç saati SS:DD biçiminde olmalı (ör. 14:30).")
+            messagebox.showerror(t("title.error", "Hata"), t("sched.bad_time", "Başlangıç saati SS:DD biçiminde olmalı (ör. 14:30)."))
             return
         try:
             minutes = int(self.sched_min_var.get())
         except ValueError:
             minutes = 0
         if not 1 <= minutes <= 1440:
-            messagebox.showerror("Hata", "Süre 1 ile 1440 dakika arasında olmalı.")
+            messagebox.showerror(t("title.error", "Hata"), t("sched.bad_dur", "Süre 1 ile 1440 dakika arasında olmalı."))
             return
         now = dt.datetime.now()
         at = now.replace(hour=int(m[1]), minute=int(m[2]), second=0, microsecond=0)
@@ -2004,8 +2004,8 @@ class App(tk.Tk):
             at += dt.timedelta(days=1)
         self.sched_at = at
         self.sched_duration = dt.timedelta(minutes=minutes)
-        self.status_var.set(f"Zamanlandı: {at:%d.%m %H:%M} başlayacak, {minutes} dk sürecek. "
-                            "Uygulama açık kalmalı.")
+        self.status_var.set(t("sched.set", "Zamanlandı: {at} başlayacak, {minutes} dk sürecek. ").format(at=f"{at:%d.%m %H:%M}", minutes=minutes) +
+                            t("sched.keep_open", "Uygulama açık kalmalı."))
         if not self._sched_loop:
             self._sched_loop = True
             self._poll_schedule()
@@ -2014,7 +2014,7 @@ class App(tk.Tk):
         """Bekleyen başlangıcı iptal eder. Zaten başlamış bir kayıt otomatik durmaz, devam eder."""
         self.sched_at = None
         self.sched_stop_at = None
-        self.status_var.set("Zamanlama iptal edildi.")
+        self.status_var.set(t("sched.cancelled", "Zamanlama iptal edildi."))
 
     def _poll_schedule(self):
         now = dt.datetime.now()
@@ -2025,7 +2025,7 @@ class App(tk.Tk):
                 if self.recorder is not None:
                     self.sched_stop_at = now + self.sched_duration
             else:
-                self.status_var.set(f"{due:%H:%M} zamanlaması atlandı: kayıt zaten çalışıyordu.")
+                self.status_var.set(t("sched.skipped", "{due} zamanlaması atlandı: kayıt zaten çalışıyordu.").format(due=f"{due:%H:%M}"))
         if self.sched_stop_at is not None:
             if self.recorder is None:
                 self.sched_stop_at = None  # kullanıcı elle durdurdu
@@ -2050,17 +2050,17 @@ class App(tk.Tk):
         self._close_draw()
         self.start_btn.config(state="disabled")
         self.pause_btn.config(state="disabled")
-        self.status_var.set("Dosya hazırlanıyor, lütfen bekleyin...")
+        self.status_var.set(t("status.preparing", "Dosya hazırlanıyor, lütfen bekleyin..."))
         self.update()
         rec, self.recorder = self.recorder, None
         gains = {"system": self.sys_gain.get() / 100.0, "mic": self.mic_gain.get() / 100.0}
         try:
             out = rec.stop(gains=gains)
             self.last_output = out
-            self.status_var.set(f"Kaydedildi: {out}")
+            self.status_var.set(t("status.saved", "Kaydedildi: {out}").format(out=out))
         except Exception as e:
-            self.status_var.set("Hata oluştu")
-            messagebox.showerror("Hata", f"Kayıt kaydedilemedi:\n{e}\n\nGeçici dosyalar: {rec.tmpdir}")
+            self.status_var.set(t("status.error", "Hata oluştu"))
+            messagebox.showerror(t("title.error", "Hata"), t("err.save", "Kayıt kaydedilemedi:\n{e}\n\nGeçici dosyalar: {tmp}").format(e=e, tmp=rec.tmpdir))
         self.start_btn.config(text=t("btn.start", "● Kaydı Başlat (F9)"), state="normal")
         self.pause_btn.config(text=t("btn.pause", "❚❚ Duraklat (F10)"))
         self.time_var.set("00:00:00")
@@ -2104,10 +2104,10 @@ class App(tk.Tk):
         if pystray is None:
             return
         menu = pystray.Menu(
-            pystray.MenuItem("Göster", lambda icon, item: self.tray_q.put("show"), default=True),
-            pystray.MenuItem("Başlat / Durdur (F9)", lambda icon, item: self.tray_q.put("toggle")),
-            pystray.MenuItem("Duraklat / Devam (F10)", lambda icon, item: self.tray_q.put("pause")),
-            pystray.MenuItem("Çıkış", lambda icon, item: self.tray_q.put("quit")))
+            pystray.MenuItem(t("tray.show", "Göster"), lambda icon, item: self.tray_q.put("show"), default=True),
+            pystray.MenuItem(t("tray.toggle", "Başlat / Durdur (F9)"), lambda icon, item: self.tray_q.put("toggle")),
+            pystray.MenuItem(t("tray.pause", "Duraklat / Devam (F10)"), lambda icon, item: self.tray_q.put("pause")),
+            pystray.MenuItem(t("tray.quit", "Çıkış"), lambda icon, item: self.tray_q.put("quit")))
         self.tray = pystray.Icon("screen_recorder", make_tray_image(False),
                                  "Ekran + Ses Kaydedici", menu)
         self.tray.run_detached()
@@ -2134,7 +2134,7 @@ class App(tk.Tk):
         if self.tray is not None and state != self._tray_state:
             self._tray_state = state
             self.tray.icon = make_tray_image(state)
-            self.tray.title = "Kaydediliyor" if state else "Ekran + Ses Kaydedici"
+            self.tray.title = t("status.recording_plain", "Kaydediliyor") if state else "Ekran + Ses Kaydedici"
         self.after(150, self._poll_tray)
 
     def _on_window_close(self):

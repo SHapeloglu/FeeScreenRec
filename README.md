@@ -37,7 +37,8 @@ Varsayılan dil Türkçedir. Ana penceredeki **Dil** listesinden İngilizce'yi s
 
 - Çeviriler `lang\<kod>.json` dosyalarındadır (ör. `lang\en.json`). Uygulama açılışta bunları `%LOCALAPPDATA%\EkranSesKaydedici\app.db` (SQLite) veritabanına yazar ve dil seçimini de orada saklar.
 - Yeni bir dil eklemek için `lang\<kod>.json` dosyasını aynı anahtarlarla çevirip `SUPPORTED_LANGS` listesine dili ekleyin.
-- Şu an yalnızca ana pencere çevrilmiştir. Kırpma penceresi, pencere seçimi, çizim ipuçları, durum mesajları ve tepsi menüsü Türkçe kalır.
+- Ana pencere, kırpma penceresi, pencere seçimi, çizim ipuçları, durum mesajları, uyarı kutuları ve tepsi menüsü çevrilmiştir.
+- Kayıt kalitesi, renk ve kalınlık listeleri gibi iç değerler Türkçe kalır; yalnızca gösterilen etiketler çevrilir.
 
 ## Kalite ve dosya boyutu
 
