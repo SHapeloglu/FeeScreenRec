@@ -31,6 +31,14 @@ python screen_recorder.py
 - **F10**: Duraklatır / devam ettirir. Duraklatılan süre kayda girmez.
 - **Bölge seç**: Seçilen monitörün üstünde fareyle bir alan çizersiniz; sadece o alan kaydedilir. **Tam ekran** ile geri dönebilirsiniz. Kaydı Esc ile iptal edebilirsiniz.
 
+## Dil
+
+Varsayılan dil Türkçedir. Ana penceredeki **Dil** listesinden İngilizce'yi seçebilirsiniz; değişiklik uygulamayı yeniden açtığınızda uygulanır.
+
+- Çeviriler `lang\<kod>.json` dosyalarındadır (ör. `lang\en.json`). Uygulama açılışta bunları `%LOCALAPPDATA%\EkranSesKaydedici\app.db` (SQLite) veritabanına yazar ve dil seçimini de orada saklar.
+- Yeni bir dil eklemek için `lang\<kod>.json` dosyasını aynı anahtarlarla çevirip `SUPPORTED_LANGS` listesine dili ekleyin.
+- Şu an yalnızca ana pencere çevrilmiştir. Kırpma penceresi, pencere seçimi, çizim ipuçları, durum mesajları ve tepsi menüsü Türkçe kalır.
+
 ## Kalite ve dosya boyutu
 
 Ana penceredeki **Kalite** listesinden bir profil seçin:

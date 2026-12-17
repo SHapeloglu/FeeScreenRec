@@ -27,6 +27,7 @@ import ctypes
 import ctypes.wintypes
 import hashlib
 import json
+import sqlite3
 import queue
 import urllib.request
 import re
@@ -753,6 +754,68 @@ class Recorder:
         cmd += ["-c:v", "copy", "-c:a", "aac", "-b:a", self.audio_bitrate,
                 "-movflags", "+faststart", self.out_path]
         subprocess.run(cmd, check=True, creationflags=CREATE_NO_WINDOW)
+
+
+# ============================================================ dil (çeviri)
+# Metinler kodda Türkçe olarak yazılır; t(anahtar, Türkçe) seçili dilde karşılığı varsa onu,
+# yoksa Türkçe metni döndürür. Çeviriler lang/<kod>.json dosyalarında tutulur; uygulama
+# açılışta bunları SQLite veritabanına (app.db) yazar ve dil seçimini de orada saklar.
+SUPPORTED_LANGS = {"tr": "Türkçe", "en": "English"}
+DEFAULT_LANG = "tr"
+_STRINGS = {}  # seçili dilin anahtar -> metin sözlüğü
+
+
+def _resource_dir():
+    """Kaynak klasörü: geliştirmede proje klasörü, EXE'de PyInstaller'ın açtığı geçici klasör."""
+    return getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+
+
+def _app_db():
+    folder = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "EkranSesKaydedici")
+    os.makedirs(folder, exist_ok=True)
+    con = sqlite3.connect(os.path.join(folder, "app.db"))
+    con.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
+    con.execute("CREATE TABLE IF NOT EXISTS translations (lang TEXT, key TEXT, text TEXT, "
+                "PRIMARY KEY (lang, key))")
+    return con
+
+
+def get_language():
+    con = _app_db()
+    row = con.execute("SELECT value FROM settings WHERE key = 'lang'").fetchone()
+    con.close()
+    code = row[0] if row else DEFAULT_LANG
+    return code if code in SUPPORTED_LANGS else DEFAULT_LANG
+
+
+def set_language(code):
+    if code not in SUPPORTED_LANGS:
+        raise ValueError(f"Desteklenmeyen dil: {code}")
+    con = _app_db()
+    con.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('lang', ?)", (code,))
+    con.commit()
+    con.close()
+
+
+def load_language(code):
+    """lang/<kod>.json çevirilerini SQLite'a yazar (varsa günceller) ve aktif sözlüğü yükler."""
+    con = _app_db()
+    path = os.path.join(_resource_dir(), "lang", f"{code}.json")
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        con.executemany("INSERT OR REPLACE INTO translations (lang, key, text) VALUES (?, ?, ?)",
+                        [(code, k, v) for k, v in data.items()])
+        con.commit()
+    rows = con.execute("SELECT key, text FROM translations WHERE lang = ?", (code,)).fetchall()
+    con.close()
+    _STRINGS.clear()
+    _STRINGS.update(dict(rows))
+
+
+def t(key, default):
+    """Seçili dildeki metin; yoksa Türkçe varsayılan (default)."""
+    return _STRINGS.get(key, default)
 
 
 # ============================================================ google drive
@@ -1570,30 +1633,30 @@ class App(tk.Tk):
         frm = ttk.Frame(self, padding=10)
         frm.pack(fill="both", expand=True)
 
-        ttk.Label(frm, text="Ekran:").grid(row=0, column=0, sticky="w", **pad)
+        ttk.Label(frm, text=t("lbl.screen", "Ekran:")).grid(row=0, column=0, sticky="w", **pad)
         names = [f"Ekran {i} ({m['width']}x{m['height']})"
                  for i, m in enumerate(self.monitors, start=1)]
         self.mon_combo = ttk.Combobox(frm, values=names, state="readonly", width=30)
         self.mon_combo.current(0)
         self.mon_combo.grid(row=0, column=1, columnspan=2, sticky="w", **pad)
 
-        ttk.Label(frm, text="Alan:").grid(row=1, column=0, sticky="w", **pad)
+        ttk.Label(frm, text=t("lbl.area", "Alan:")).grid(row=1, column=0, sticky="w", **pad)
         ttk.Label(frm, textvariable=self.region_var, width=22).grid(row=1, column=1, sticky="w", **pad)
         region_btns = ttk.Frame(frm)
         region_btns.grid(row=1, column=2, sticky="w", **pad)
-        ttk.Button(region_btns, text="Bölge seç", command=self._pick_region).pack(side="left")
-        ttk.Button(region_btns, text="Tam ekran", command=self._reset_region).pack(side="left", padx=4)
-        ttk.Button(region_btns, text="Pencere", command=self._pick_window).pack(side="left", padx=4)
+        ttk.Button(region_btns, text=t("btn.select_area", "Bölge seç"), command=self._pick_region).pack(side="left")
+        ttk.Button(region_btns, text=t("btn.fullscreen", "Tam ekran"), command=self._reset_region).pack(side="left", padx=4)
+        ttk.Button(region_btns, text=t("btn.window", "Pencere"), command=self._pick_window).pack(side="left", padx=4)
 
-        ttk.Label(frm, text="FPS:").grid(row=2, column=0, sticky="w", **pad)
+        ttk.Label(frm, text=t("lbl.fps", "FPS:")).grid(row=2, column=0, sticky="w", **pad)
         fps_box = ttk.Frame(frm)
         fps_box.grid(row=2, column=1, sticky="w", **pad)
         ttk.Combobox(fps_box, textvariable=self.fps_var, values=["15", "24", "30", "60"],
                      width=6, state="readonly").pack(side="left")
-        ttk.Label(fps_box, text="Kalite:").pack(side="left", padx=(8, 2))
+        ttk.Label(fps_box, text=t("lbl.quality", "Kalite:")).pack(side="left", padx=(8, 2))
         ttk.Combobox(fps_box, textvariable=self.quality_var, values=list(QUALITY_PROFILES),
                      width=9, state="readonly").pack(side="left")
-        cam_box = ttk.LabelFrame(frm, text="Web kamerası", padding=4)
+        cam_box = ttk.LabelFrame(frm, text=t("frame.webcam", "Web kamerası"), padding=4)
         cam_box.grid(row=2, column=2, sticky="w", **pad)
         ttk.Combobox(cam_box, textvariable=self.cam_var, width=12, state="readonly",
                      values=["Kapalı", "Kamera 0", "Kamera 1", "Kamera 2"]).grid(
@@ -1607,25 +1670,25 @@ class App(tk.Tk):
                          state="readonly").grid(row=i, column=1, sticky="w")
 
         # Ses kaynakları: açma/kapama, canlı seviye göstergesi, kazanç
-        audio = ttk.LabelFrame(frm, text="Ses (açık/kapalı, seviye, kazanç)", padding=6)
+        audio = ttk.LabelFrame(frm, text=t("frame.audio", "Ses (açık/kapalı, seviye, kazanç)"), padding=6)
         audio.grid(row=3, column=0, columnspan=3, sticky="we", padx=10, pady=6)
         self.sys_meter = self._audio_row(audio, 0, "Sistem sesi (hoparlör)", self.sys_var,
                                          self.sys_gain, self.sys_pct)
         self.mic_meter = self._audio_row(audio, 1, "Mikrofon", self.mic_var,
                                          self.mic_gain, self.mic_pct)
 
-        ttk.Label(frm, text="Klasör:").grid(row=4, column=0, sticky="w", **pad)
+        ttk.Label(frm, text=t("lbl.folder", "Klasör:")).grid(row=4, column=0, sticky="w", **pad)
         ttk.Entry(frm, textvariable=self.out_dir, width=30).grid(row=4, column=1, sticky="w", **pad)
-        ttk.Button(frm, text="Seç...", command=self._pick_dir).grid(row=4, column=2, sticky="w", **pad)
+        ttk.Button(frm, text=t("btn.browse", "Seç..."), command=self._pick_dir).grid(row=4, column=2, sticky="w", **pad)
 
         sched = ttk.Frame(frm)
         sched.grid(row=5, column=0, columnspan=3, sticky="w", **pad)
-        ttk.Label(sched, text="Zamanlı başlangıç (SS:DD):").pack(side="left")
+        ttk.Label(sched, text=t("lbl.sched_start", "Zamanlı başlangıç (SS:DD):")).pack(side="left")
         ttk.Entry(sched, textvariable=self.sched_start_var, width=7).pack(side="left", padx=4)
-        ttk.Label(sched, text="Süre (dk):").pack(side="left")
+        ttk.Label(sched, text=t("lbl.duration", "Süre (dk):")).pack(side="left")
         ttk.Entry(sched, textvariable=self.sched_min_var, width=5).pack(side="left", padx=4)
-        ttk.Button(sched, text="Zamanla", command=self._arm_schedule).pack(side="left", padx=4)
-        ttk.Button(sched, text="Zamanlamayı iptal", command=self._cancel_schedule).pack(side="left")
+        ttk.Button(sched, text=t("btn.schedule", "Zamanla"), command=self._arm_schedule).pack(side="left", padx=4)
+        ttk.Button(sched, text=t("btn.cancel_schedule", "Zamanlamayı iptal"), command=self._cancel_schedule).pack(side="left")
 
         ttk.Label(frm, textvariable=self.time_var, font=("Segoe UI", 22, "bold")).grid(
             row=5, column=0, columnspan=3, pady=(10, 4))
@@ -1633,38 +1696,44 @@ class App(tk.Tk):
 
         btns = ttk.Frame(frm)
         btns.grid(row=7, column=0, columnspan=3, pady=10)
-        self.start_btn = ttk.Button(btns, text="● Kaydı Başlat (F9)", width=20, command=self.toggle_record)
+        self.start_btn = ttk.Button(btns, text=t("btn.start", "● Kaydı Başlat (F9)"), width=20, command=self.toggle_record)
         self.start_btn.pack(side="left", padx=4)
-        self.pause_btn = ttk.Button(btns, text="❚❚ Duraklat (F10)", width=18,
+        self.pause_btn = ttk.Button(btns, text=t("btn.pause", "❚❚ Duraklat (F10)"), width=18,
                                     command=self.toggle_pause, state="disabled")
         self.pause_btn.pack(side="left", padx=4)
-        ttk.Button(btns, text="✂ Kırp...", width=12, command=self._open_trim).pack(side="left", padx=4)
-        ttk.Button(btns, text="📂 Gezgin'de göster", command=self._reveal_last).pack(side="left", padx=4)
+        ttk.Button(btns, text=t("btn.edit", "✂ Kırp..."), width=12, command=self._open_trim).pack(side="left", padx=4)
+        ttk.Button(btns, text=t("btn.reveal", "📂 Gezgin'de göster"), command=self._reveal_last).pack(side="left", padx=4)
         drive_row = ttk.Frame(frm)
         drive_row.grid(row=10, column=0, columnspan=3, pady=(0, 8))
-        ttk.Button(drive_row, text="☁ Drive'a yükle (seçilen kişiler)",
+        ttk.Button(drive_row, text=t("btn.drive", "☁ Drive'a yükle (seçilen kişiler)"),
                    command=self._upload_drive).pack(side="left", padx=4)
+        ttk.Label(drive_row, text=t("lbl.language", "Dil:")).pack(side="left", padx=(12, 2))
+        self.lang_var = tk.StringVar(value=SUPPORTED_LANGS[get_language()])
+        lang_combo = ttk.Combobox(drive_row, textvariable=self.lang_var, values=list(SUPPORTED_LANGS.values()),
+                                  state="readonly", width=9)
+        lang_combo.pack(side="left")
+        lang_combo.bind("<<ComboboxSelected>>", self._on_language_change)
 
         draw_row = ttk.Frame(frm)
         draw_row.grid(row=8, column=0, columnspan=3, pady=(0, 8))
-        ttk.Button(draw_row, text="🖍 Çiz (Ctrl+Alt+D)", width=18, command=self.toggle_draw).pack(side="left", padx=4)
-        ttk.Label(draw_row, text="Renk:").pack(side="left")
+        ttk.Button(draw_row, text=t("btn.draw", "🖍 Çiz (Ctrl+Alt+D)"), width=18, command=self.toggle_draw).pack(side="left", padx=4)
+        ttk.Label(draw_row, text=t("lbl.color", "Renk:")).pack(side="left")
         ttk.Combobox(draw_row, textvariable=self.color_var, values=list(DRAW_COLORS), state="readonly",
                      width=9).pack(side="left", padx=4)
-        ttk.Label(draw_row, text="Metin:").pack(side="left")
+        ttk.Label(draw_row, text=t("lbl.text_size", "Metin:")).pack(side="left")
         ttk.Combobox(draw_row, textvariable=self.text_size_var, values=list(TEXT_SIZES), state="readonly",
                      width=8).pack(side="left", padx=4)
-        ttk.Label(draw_row, text="Çizgi:").pack(side="left")
+        ttk.Label(draw_row, text=t("lbl.line", "Çizgi:")).pack(side="left")
         ttk.Combobox(draw_row, textvariable=self.stroke_var, values=list(STROKE_WIDTHS), state="readonly",
                      width=8).pack(side="left", padx=4)
 
         mouse_row = ttk.Frame(frm)
         mouse_row.grid(row=9, column=0, columnspan=3, pady=(0, 8))
-        ttk.Checkbutton(mouse_row, text="Tıklama halkası",
+        ttk.Checkbutton(mouse_row, text=t("chk.click", "Tıklama halkası"),
                         variable=self.click_var).pack(side="left", padx=6)
-        ttk.Checkbutton(mouse_row, text="İmleç", variable=self.cursor_var).pack(side="left", padx=6)
-        ttk.Checkbutton(mouse_row, text="Kısayol tuşları", variable=self.key_var).pack(side="left", padx=6)
-        ttk.Checkbutton(mouse_row, text="Karışık ses izi", variable=self.mix_var).pack(side="left", padx=6)
+        ttk.Checkbutton(mouse_row, text=t("chk.cursor", "İmleç"), variable=self.cursor_var).pack(side="left", padx=6)
+        ttk.Checkbutton(mouse_row, text=t("chk.keys", "Kısayol tuşları"), variable=self.key_var).pack(side="left", padx=6)
+        ttk.Checkbutton(mouse_row, text=t("chk.mix", "Karışık ses izi"), variable=self.mix_var).pack(side="left", padx=6)
 
     def _audio_row(self, parent, row, text, enabled_var, gain_var, pct_var):
         """Bir ses kaynağı için: [onay kutusu] [seviye çubuğu] [kazanç kaydırıcı] [%]."""
@@ -1737,6 +1806,12 @@ class App(tk.Tk):
             subprocess.Popen(f'explorer /select,"{os.path.normpath(path)}"')
         else:
             subprocess.Popen(["xdg-open", os.path.dirname(path)])
+
+    def _on_language_change(self, _event=None):
+        """Dili veritabanına kaydeder; arayüz bir sonraki açılışta yeni dille kurulur."""
+        code = next(c for c, name in SUPPORTED_LANGS.items() if name == self.lang_var.get())
+        set_language(code)
+        messagebox.showinfo("Dil", t("lbl.lang_note", "Dil değişikliği, uygulama yeniden açıldığında uygulanır."))
 
     def _upload_drive(self):
         """Son kaydı Drive'a yükler; bağlantıyı yalnızca girilen Google hesapları açabilir."""
@@ -1849,8 +1924,8 @@ class App(tk.Tk):
             messagebox.showerror("Hata", f"Kayıt başlatılamadı:\n{e}")
             return
 
-        self.start_btn.config(text="■ Durdur (F9)")
-        self.pause_btn.config(state="normal", text="❚❚ Duraklat (F10)")
+        self.start_btn.config(text=t("btn.stop", "■ Durdur (F9)"))
+        self.pause_btn.config(state="normal", text=t("btn.pause", "❚❚ Duraklat (F10)"))
         self.status_var.set(f"Kaydediliyor → {name}  [{self.recorder.encoder}]")
         self._tick()
 
@@ -1859,11 +1934,11 @@ class App(tk.Tk):
             return
         if self.recorder.paused:
             self.recorder.resume()
-            self.pause_btn.config(text="❚❚ Duraklat (F10)")
+            self.pause_btn.config(text=t("btn.pause", "❚❚ Duraklat (F10)"))
             self.status_var.set("Kaydediliyor")
         else:
             self.recorder.pause()
-            self.pause_btn.config(text="▶ Devam (F10)")
+            self.pause_btn.config(text=t("btn.resume", "▶ Devam (F10)"))
             self.status_var.set("Duraklatıldı")
 
     # ---------------------------------------------------------- güncelleme
@@ -1986,8 +2061,8 @@ class App(tk.Tk):
         except Exception as e:
             self.status_var.set("Hata oluştu")
             messagebox.showerror("Hata", f"Kayıt kaydedilemedi:\n{e}\n\nGeçici dosyalar: {rec.tmpdir}")
-        self.start_btn.config(text="● Kaydı Başlat (F9)", state="normal")
-        self.pause_btn.config(text="❚❚ Duraklat (F10)")
+        self.start_btn.config(text=t("btn.start", "● Kaydı Başlat (F9)"), state="normal")
+        self.pause_btn.config(text=t("btn.pause", "❚❚ Duraklat (F10)"))
         self.time_var.set("00:00:00")
 
     # ----------------------------------------------------- genel kısayollar
@@ -2088,6 +2163,7 @@ if __name__ == "__main__":
             ctypes.windll.shcore.SetProcessDpiAwareness(1)
         except Exception:
             pass
+    load_language(get_language())  # çeviriler arayüz kurulmadan önce yüklenir
     app = App()
     app._start_update_check()
     app.mainloop()

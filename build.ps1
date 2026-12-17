@@ -26,7 +26,7 @@ function Invoke-Sign($file) {
 
 # 1) EXE (PyInstaller)
 python -m PyInstaller --noconfirm --onefile --windowed --name screen_recorder `
-    --distpath dist --workpath build --specpath build screen_recorder.py
+    --distpath dist --workpath build --specpath build --add-data "$root\lang;lang" screen_recorder.py
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller başarısız." }
 $exe = Join-Path $root "dist\screen_recorder.exe"
 Invoke-Sign $exe
