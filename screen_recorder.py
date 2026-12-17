@@ -95,7 +95,7 @@ DRAW_COLORS = {
     "Beyaz": ("#ffffff", (255, 255, 255)),
 }
 DEFAULT_COLOR = "Kırmızı"
-APP_VERSION = "1.2.0"  # kurulum dosyası adı ve pencere başlığı bu değeri kullanır
+APP_VERSION = "1.3.0"  # kurulum dosyası adı ve pencere başlığı bu değeri kullanır
 STROKE_WIDTHS = {"İnce": 2, "Orta": 4, "Kalın": 8}  # çizgi kalınlıkları (piksel)
 DEFAULT_STROKE = "Orta"
 
@@ -816,6 +816,61 @@ def load_language(code):
 def t(key, default):
     """Seçili dildeki metin; yoksa Türkçe varsayılan (default)."""
     return _STRINGS.get(key, default)
+
+
+# ============================================================ tema (clam)
+# Windows'un yerel ttk teması düğme ve sekme renklerini yok sayar; clam tema renklerin tamamını
+# uygulamaya izin verir. Koyu palet: koyu gri zemin, kayıt düğmesi kırmızı vurgu.
+THEME = {"bg": "#1e1f22", "panel": "#2b2d31", "field": "#313338", "border": "#3a3d43",
+         "fg": "#e6e6e6", "muted": "#9aa0a6", "accent": "#e5484d", "accent_hi": "#f2676b",
+         "accent_off": "#6b2a2d", "meter": "#3ba55d", "hover": "#3a3d43", "disabled": "#6b7077"}
+
+
+def apply_theme(root):
+    """Ana pencere ve alt pencerelere koyu clam temasını uygular."""
+    T = THEME
+    s = ttk.Style(root)
+    s.theme_use("clam")
+    root.configure(bg=T["bg"])
+    root.option_add("*Toplevel.background", T["bg"])
+    root.option_add("*Listbox.background", T["field"])
+    root.option_add("*Listbox.foreground", T["fg"])
+    root.option_add("*Listbox.selectBackground", T["accent"])
+    root.option_add("*Listbox.selectForeground", "white")
+    root.option_add("*Listbox.highlightThickness", 0)
+    root.option_add("*TCombobox*Listbox.background", T["field"])
+    root.option_add("*TCombobox*Listbox.foreground", T["fg"])
+    root.option_add("*TCombobox*Listbox.selectBackground", T["accent"])
+    s.configure(".", background=T["bg"], foreground=T["fg"], fieldbackground=T["field"],
+                bordercolor=T["border"], darkcolor=T["bg"], lightcolor=T["bg"],
+                troughcolor=T["field"], focuscolor=T["accent"], font=("Segoe UI", 10))
+    s.configure("TFrame", background=T["bg"])
+    s.configure("TLabel", background=T["bg"], foreground=T["fg"])
+    s.configure("Muted.TLabel", background=T["bg"], foreground=T["muted"])
+    s.configure("TLabelframe", background=T["bg"], bordercolor=T["border"])
+    s.configure("TLabelframe.Label", background=T["bg"], foreground=T["muted"])
+    s.configure("TButton", background=T["panel"], foreground=T["fg"], bordercolor=T["border"],
+                focusthickness=0, padding=(10, 5))
+    s.map("TButton", background=[("active", T["hover"]), ("disabled", T["bg"])],
+          foreground=[("disabled", T["disabled"])])
+    s.configure("Accent.TButton", background=T["accent"], foreground="white", bordercolor=T["accent"],
+                font=("Segoe UI", 11, "bold"), padding=(14, 8))
+    s.map("Accent.TButton", background=[("active", T["accent_hi"]), ("disabled", T["accent_off"])],
+          foreground=[("disabled", "#c9b3b4")])
+    s.configure("TCheckbutton", background=T["bg"], foreground=T["fg"])
+    s.map("TCheckbutton", background=[("active", T["bg"])], indicatorbackground=[("selected", T["accent"])])
+    s.configure("TEntry", fieldbackground=T["field"], foreground=T["fg"], insertcolor=T["fg"],
+                bordercolor=T["border"])
+    s.configure("TCombobox", fieldbackground=T["field"], foreground=T["fg"], background=T["panel"],
+                arrowcolor=T["fg"], selectbackground=T["field"], selectforeground=T["fg"])
+    s.map("TCombobox", fieldbackground=[("readonly", T["field"])], foreground=[("readonly", T["fg"])],
+          selectbackground=[("readonly", T["field"])])
+    s.configure("TNotebook", background=T["bg"], bordercolor=T["border"], tabmargins=(2, 4, 2, 0))
+    s.configure("TNotebook.Tab", background=T["panel"], foreground=T["muted"], padding=(14, 6))
+    s.map("TNotebook.Tab", background=[("selected", T["bg"])], foreground=[("selected", T["fg"])])
+    s.configure("Horizontal.TProgressbar", troughcolor=T["field"], background=T["meter"],
+                bordercolor=T["field"], lightcolor=T["meter"], darkcolor=T["meter"])
+    s.configure("Horizontal.TScale", background=T["bg"], troughcolor=T["field"], sliderlength=14)
 
 
 # ============================================================ google drive
@@ -1572,6 +1627,7 @@ class RegionSelector(tk.Toplevel):
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
+        apply_theme(self)
         self.title(f"Ekran + Ses Kaydedici {APP_VERSION}")
         self.resizable(False, False)
         self.recorder = None
@@ -1635,11 +1691,11 @@ class App(tk.Tk):
         # Üst bölüm: süre, durum ve ana kayıt düğmeleri her sekmede görünür.
         ttk.Label(root, textvariable=self.time_var, font=("Segoe UI", 28, "bold"),
                   anchor="center").pack(fill="x")
-        ttk.Label(root, textvariable=self.status_var, anchor="center", foreground="#555").pack(fill="x", pady=(0, 8))
+        ttk.Label(root, textvariable=self.status_var, anchor="center", style="Muted.TLabel").pack(fill="x", pady=(0, 8))
         btns = ttk.Frame(root)
         btns.pack(pady=(0, 10))
         self.start_btn = ttk.Button(btns, text=t("btn.start", "● Kaydı Başlat (F9)"), width=22,
-                                    command=self.toggle_record)
+                                    command=self.toggle_record, style="Accent.TButton")
         self.start_btn.pack(side="left", padx=4, ipady=6)
         self.pause_btn = ttk.Button(btns, text=t("btn.pause", "❚❚ Duraklat (F10)"), width=16,
                                     command=self.toggle_pause, state="disabled")
