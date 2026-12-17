@@ -95,7 +95,7 @@ DRAW_COLORS = {
     "Beyaz": ("#ffffff", (255, 255, 255)),
 }
 DEFAULT_COLOR = "Kırmızı"
-APP_VERSION = "1.4.0"  # kurulum dosyası adı ve pencere başlığı bu değeri kullanır
+APP_VERSION = "1.4.1"  # kurulum dosyası adı ve pencere başlığı bu değeri kullanır
 STROKE_WIDTHS = {"İnce": 2, "Orta": 4, "Kalın": 8}  # çizgi kalınlıkları (piksel)
 DEFAULT_STROKE = "Orta"
 
@@ -1716,6 +1716,12 @@ class App(tk.Tk):
     def __init__(self):
         super().__init__()
         apply_theme(self)
+        icon_path = os.path.join(_resource_dir(), "assets", "icon.ico")
+        if os.path.exists(icon_path):
+            try:
+                self.iconbitmap(icon_path)
+            except tk.TclError:
+                pass
         self.title(f"FeeScreenRec {APP_VERSION}")
         self.resizable(False, False)
         self.recorder = None
