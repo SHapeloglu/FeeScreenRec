@@ -112,6 +112,10 @@ Kodlayıcı seçimi otomatiktir: NVIDIA (NVENC), AMD (AMF) ve Intel (QSV) donan�
 
 ## Kısayollar
 
+Genel kısayollar **Kısayollar** sekmesinden değiştirilebilir: işlemin yanındaki **Değiştir** düğmesine basıp yeni tuş kombinasyonunu girin (Esc iptal eder). Değişiklik hemen kaydedilir; **Varsayılana dön** ile geri alabilirsiniz. Harf ve rakamlar için Ctrl veya Alt gerekir; çakışan ya da başka bir uygulama tarafından kullanılan kısayollar reddedilir.
+
+Aşağıdaki tablo varsayılan kısayolları gösterir:
+
 **Genel (uygulama odakta olmasa da çalışır):**
 
 | Tuş | İşlev |

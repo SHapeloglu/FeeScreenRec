@@ -84,6 +84,67 @@ MOD_CONTROL = 0x0002
 MOD_ALT = 0x0001
 VK_D = 0x44
 VK_X = 0x58
+MOD_SHIFT = 0x0004
+HOTKEY_MOD_BITS = {"Alt": MOD_ALT, "Ctrl": MOD_CONTROL, "Shift": MOD_SHIFT}
+# Genel kısayollar: kullanıcı değiştirebilir; ayar veritabanında (settings) saklanır.
+HOTKEY_IDS = {"start": HOTKEY_START_STOP, "pause": HOTKEY_PAUSE, "draw": HOTKEY_DRAW, "clear": HOTKEY_CLEAR}
+HOTKEY_LABELS = {"start": "Başlat / Durdur", "pause": "Duraklat / Devam",
+                 "draw": "Çizim modu", "clear": "Tüm çizimleri sil"}
+DEFAULT_HOTKEYS = {"start": {"mods": [], "key": "F9"}, "pause": {"mods": [], "key": "F10"},
+                   "draw": {"mods": ["Ctrl", "Alt"], "key": "D"}, "clear": {"mods": ["Ctrl", "Alt"], "key": "X"}}
+
+
+def get_setting(key, default=None):
+    con = _app_db()
+    row = con.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+    con.close()
+    return row[0] if row else default
+
+
+def set_setting(key, value):
+    con = _app_db()
+    con.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, value))
+    con.commit()
+    con.close()
+
+
+def hotkey_text(spec):
+    """{'mods': ['Ctrl'], 'key': 'D'} -> 'Ctrl+D'."""
+    return "+".join(list(spec["mods"]) + [spec["key"]])
+
+
+def hotkey_vk(key):
+    """Tuş adından Windows sanal tuş kodu: F1..F12 veya tek harf/rakam."""
+    if key.startswith("F") and key[1:].isdigit():
+        return 0x70 + int(key[1:]) - 1
+    return ord(key)  # büyük harf ve rakamların VK kodu karakterin kendisidir
+
+
+def hotkey_mod_bits(mods):
+    bits = MOD_NOREPEAT
+    for m in mods:
+        bits |= HOTKEY_MOD_BITS[m]
+    return bits
+
+
+def load_hotkeys():
+    hk = json.loads(json.dumps(DEFAULT_HOTKEYS))
+    raw = get_setting("hotkeys", None)
+    if raw:
+        try:
+            saved = json.loads(raw)
+            for action in hk:
+                if action in saved:
+                    hk[action] = saved[action]
+        except ValueError:
+            pass  # bozuk kayıt: varsayılanlar kullanılır
+    return hk
+
+
+def save_hotkeys(hk):
+    set_setting("hotkeys", json.dumps(hk, ensure_ascii=False))
+
+
 
 WDA_EXCLUDEFROMCAPTURE = 0x11  # pencere ekran yakalamasına girmez (Windows 10 2004+)
 # Çizgi renkleri: ad -> (Tk renk kodu, OpenCV BGR)
@@ -95,7 +156,7 @@ DRAW_COLORS = {
     "Beyaz": ("#ffffff", (255, 255, 255)),
 }
 DEFAULT_COLOR = "Kırmızı"
-APP_VERSION = "1.4.1"  # kurulum dosyası adı ve pencere başlığı bu değeri kullanır
+APP_VERSION = "1.5.0"  # kurulum dosyası adı ve pencere başlığı bu değeri kullanır
 STROKE_WIDTHS = {"İnce": 2, "Orta": 4, "Kalın": 8}  # çizgi kalınlıkları (piksel)
 DEFAULT_STROKE = "Orta"
 
@@ -1672,7 +1733,7 @@ Ekran kaydı Windows'un fare imlecini almadığı için, fare konumu küçük be
 3. Aynı kaynaktan birkaç parça ekleyerek bölümler kesebilir, farklı kaynaklardan parça ekleyerek birleştirebilirsiniz. Listedeki sıra çıktıdaki sıradır; 'Yukarı', 'Aşağı', 'Sil' ve 'Temizle' ile düzenleyin.
 4. 'Kaydet (birleştir)' tek bir dosya üretir. Dosya, ilk parçanın kaynak dosyasının yanına '<ad>_duzenlenmis.mp4' olarak kaydedilir. Orijinal dosya değişmez.
 5. 'Küçük boyut' işaretliyse çıktı küçük kalite profiliyle yeniden kodlanır: dosya daha küçük, kalite biraz daha düşük olur."""),
-    ("help.h6", "Kısayollar", "help.b6", """GENEL (uygulama odakta olmasa da çalışır)
+    ("help.h6", "Kısayollar", "help.b6", """GENEL (uygulama odakta olmasa da çalışır; Kısayollar sekmesinden değiştirilebilir)
 • F9: Kaydı başlat / durdur
 • F10: Duraklat / devam
 • Ctrl+Alt+D: Çizim modunu aç / kapat
@@ -1715,6 +1776,7 @@ def build_help_tab(frame):
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
+        self.hotkeys = load_hotkeys()  # kısayollar; düğme ve durum metinleri bunu kullanır
         apply_theme(self)
         icon_path = os.path.join(_resource_dir(), "assets", "icon.ico")
         if os.path.exists(icon_path):
@@ -1763,7 +1825,7 @@ class App(tk.Tk):
         self.cam_pos_var = tk.StringVar(value="Sağ alt")
         self.cam_size_var = tk.StringVar(value="Orta")
         self.cam_shape_var = tk.StringVar(value="Dikdörtgen")
-        self.status_var = tk.StringVar(value=t("status.ready", "Hazır  (F9: başlat/durdur, F10: duraklat)"))
+        self.status_var = tk.StringVar(value=t("status.ready", "Hazır") + "  " + t("status.hint", "({a}: başlat/durdur, {b}: duraklat)").format(a=hotkey_text(self.hotkeys["start"]), b=hotkey_text(self.hotkeys["pause"])))
         self.time_var = tk.StringVar(value="00:00:00")
 
         self.tray = None
@@ -1788,10 +1850,10 @@ class App(tk.Tk):
         ttk.Label(root, textvariable=self.status_var, anchor="center", style="Muted.TLabel").pack(fill="x", pady=(0, 8))
         btns = ttk.Frame(root)
         btns.pack(pady=(0, 10))
-        self.start_btn = ttk.Button(btns, text=t("btn.start", "● Kaydı Başlat (F9)"), width=22,
+        self.start_btn = ttk.Button(btns, text=t("btn.start", "● Kaydı Başlat") + self._hk_suffix("start"), width=22,
                                     command=self.toggle_record, style="Accent.TButton")
         self.start_btn.pack(side="left", padx=4, ipady=6)
-        self.pause_btn = ttk.Button(btns, text=t("btn.pause", "❚❚ Duraklat (F10)"), width=16,
+        self.pause_btn = ttk.Button(btns, text=t("btn.pause", "❚❚ Duraklat") + self._hk_suffix("pause"), width=16,
                                     command=self.toggle_pause, state="disabled")
         self.pause_btn.pack(side="left", padx=4)
         ttk.Button(btns, text=t("btn.edit", "✂ Kırp..."), width=10, command=self._open_trim).pack(side="left", padx=4)
@@ -1860,8 +1922,9 @@ class App(tk.Tk):
 
         # --- Çizim ve fare
         drw = tab("tab.draw", "Çizim ve fare")
-        ttk.Button(drw, text=t("btn.draw", "🖍 Çiz (Ctrl+Alt+D)"), width=22,
-                   command=self.toggle_draw).grid(row=0, column=0, columnspan=2, sticky="w", **pad)
+        self.draw_btn = ttk.Button(drw, text=t("btn.draw", "🖍 Çiz") + self._hk_suffix("draw"), width=22,
+                   command=self.toggle_draw)
+        self.draw_btn.grid(row=0, column=0, columnspan=2, sticky="w", **pad)
         ttk.Label(drw, text=t("lbl.color", "Renk:")).grid(row=1, column=0, sticky="w", **pad)
         ttk.Combobox(drw, textvariable=self.color_var, values=list(DRAW_COLORS), state="readonly",
                      width=12).grid(row=1, column=1, sticky="w", **pad)
@@ -1895,6 +1958,7 @@ class App(tk.Tk):
         ttk.Button(shr, text=t("btn.drive", "☁ Drive'a yükle (seçilen kişiler)"),
                    command=self._upload_drive).grid(row=0, column=0, sticky="w", **pad)
 
+        self._build_hotkey_tab(tab("tab.hotkeys", "Kısayollar"))
         build_help_tab(tab("tab.help", "Yardım"))
 
         # Alt satır: dil seçimi
@@ -2096,8 +2160,8 @@ class App(tk.Tk):
             messagebox.showerror(t("title.error", "Hata"), t("err.start", "Kayıt başlatılamadı:\n{e}").format(e=e))
             return
 
-        self.start_btn.config(text=t("btn.stop", "■ Durdur (F9)"))
-        self.pause_btn.config(state="normal", text=t("btn.pause", "❚❚ Duraklat (F10)"))
+        self.start_btn.config(text=t("btn.stop", "■ Durdur") + self._hk_suffix("start"))
+        self.pause_btn.config(state="normal", text=t("btn.pause", "❚❚ Duraklat") + self._hk_suffix("pause"))
         self.status_var.set(t("status.recording", "Kaydediliyor → {name}  [{enc}]").format(name=name, enc=self.recorder.encoder))
         self._tick()
 
@@ -2106,11 +2170,11 @@ class App(tk.Tk):
             return
         if self.recorder.paused:
             self.recorder.resume()
-            self.pause_btn.config(text=t("btn.pause", "❚❚ Duraklat (F10)"))
+            self.pause_btn.config(text=t("btn.pause", "❚❚ Duraklat") + self._hk_suffix("pause"))
             self.status_var.set(t("status.recording_plain", "Kaydediliyor"))
         else:
             self.recorder.pause()
-            self.pause_btn.config(text=t("btn.resume", "▶ Devam (F10)"))
+            self.pause_btn.config(text=t("btn.resume", "▶ Devam") + self._hk_suffix("pause"))
             self.status_var.set(t("status.paused", "Duraklatıldı"))
 
     # ---------------------------------------------------------- güncelleme
@@ -2233,22 +2297,128 @@ class App(tk.Tk):
         except Exception as e:
             self.status_var.set(t("status.error", "Hata oluştu"))
             messagebox.showerror(t("title.error", "Hata"), t("err.save", "Kayıt kaydedilemedi:\n{e}\n\nGeçici dosyalar: {tmp}").format(e=e, tmp=rec.tmpdir))
-        self.start_btn.config(text=t("btn.start", "● Kaydı Başlat (F9)"), state="normal")
-        self.pause_btn.config(text=t("btn.pause", "❚❚ Duraklat (F10)"))
+        self.start_btn.config(text=t("btn.start", "● Kaydı Başlat") + self._hk_suffix("start"), state="normal")
+        self.pause_btn.config(text=t("btn.pause", "❚❚ Duraklat") + self._hk_suffix("pause"))
         self.time_var.set("00:00:00")
 
     # ----------------------------------------------------- genel kısayollar
     def _register_hotkeys(self):
-        """Windows RegisterHotKey: uygulama odakta değilken de F9 / F10 çalışır."""
+        """Windows RegisterHotKey: uygulama odakta değilken de kısayollar çalışır."""
         if sys.platform != "win32":
             return
-        user32 = ctypes.windll.user32
-        user32.RegisterHotKey(None, HOTKEY_START_STOP, MOD_NOREPEAT, VK_F9)
-        user32.RegisterHotKey(None, HOTKEY_PAUSE, MOD_NOREPEAT, VK_F10)
-        user32.RegisterHotKey(None, HOTKEY_DRAW, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_D)
-        user32.RegisterHotKey(None, HOTKEY_CLEAR, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_X)
-        self._hotkey_user32 = user32
+        self._hotkey_user32 = ctypes.windll.user32
+        self._apply_hotkeys()
         self._poll_hotkeys()
+
+    def _apply_hotkeys(self):
+        """Kayıtlı kısayolları yeniden kaydeder; kaydedilemeyen işlemlerin adlarını döndürür."""
+        u = self._hotkey_user32
+        for action in HOTKEY_IDS:
+            u.UnregisterHotKey(None, HOTKEY_IDS[action])
+        failed = []
+        for action, spec in self.hotkeys.items():
+            if not u.RegisterHotKey(None, HOTKEY_IDS[action], hotkey_mod_bits(spec["mods"]), hotkey_vk(spec["key"])):
+                failed.append(action)
+        return failed
+
+    def _hk_suffix(self, action):
+        return f" ({hotkey_text(self.hotkeys[action])})"
+
+    def _refresh_hotkey_labels(self):
+        """Düğme metinlerindeki kısayol yazısını güncel tuşla değiştirir."""
+        def relabel(btn, action):
+            base = re.sub(r" \([^()]*\)$", "", btn.cget("text"))
+            btn.config(text=base + self._hk_suffix(action))
+        relabel(self.start_btn, "start")
+        relabel(self.pause_btn, "pause")
+        relabel(self.draw_btn, "draw")
+
+    def _build_hotkey_tab(self, frame):
+        ttk.Label(frame, text=t("hk.intro", "Genel kısayolları buradan değiştirebilirsiniz. Değiştir'e basın, "
+                                             "yeni tuş kombinasyonunu girin; Esc iptal eder. Değişiklik hemen "
+                                             "kaydedilir ve uygulama odakta değilken de geçerlidir."),
+                  wraplength=520, style="Muted.TLabel").grid(row=0, column=0, columnspan=3, sticky="w", padx=8, pady=(4, 10))
+        self.hk_vars = {}
+        for i, action in enumerate(HOTKEY_IDS, start=1):
+            ttk.Label(frame, text=t("hk." + action, HOTKEY_LABELS[action])).grid(row=i, column=0, sticky="w", padx=8, pady=6)
+            var = tk.StringVar(value=hotkey_text(self.hotkeys[action]))
+            self.hk_vars[action] = var
+            ttk.Label(frame, textvariable=var, width=16, font=("Segoe UI", 10, "bold")).grid(row=i, column=1, sticky="w", padx=8)
+            ttk.Button(frame, text=t("hk.change", "Değiştir"),
+                       command=lambda a=action: self._hk_capture(a)).grid(row=i, column=2, padx=8)
+        row = len(HOTKEY_IDS) + 1
+        ttk.Button(frame, text=t("hk.reset", "Varsayılana dön"), command=self._hk_reset).grid(
+            row=row, column=0, sticky="w", padx=8, pady=(14, 0))
+        self.hk_msg = tk.StringVar(value="")
+        ttk.Label(frame, textvariable=self.hk_msg, style="Muted.TLabel").grid(
+            row=row, column=1, columnspan=2, sticky="w", pady=(14, 0))
+        self._hk_active = None
+
+    def _hk_capture(self, action):
+        self._hk_active = action
+        self._apply_hotkeys_off()  # yakalama sırasında genel kısayollar tetiklenmesin
+        self.hk_msg.set(t("hk.press", "Yeni tuş kombinasyonuna basın (Esc iptal)..."))
+        self.bind("<KeyPress>", self._hk_key)
+
+    def _apply_hotkeys_off(self):
+        for action in HOTKEY_IDS:
+            self._hotkey_user32.UnregisterHotKey(None, HOTKEY_IDS[action])
+
+    def _hk_end(self, message):
+        self.unbind("<KeyPress>")
+        self._hk_active = None
+        self._apply_hotkeys()
+        self.hk_msg.set(message)
+
+    def _hk_key(self, e):
+        if e.keysym == "Escape":
+            self._hk_end(t("hk.cancelled", "İptal edildi."))
+            return "break"
+        if e.keysym in ("Control_L", "Control_R", "Alt_L", "Alt_R", "Shift_L", "Shift_R", "Win_L", "Win_R"):
+            return "break"  # yalnızca değiştirici tuş: ana tuşu bekle
+        key = e.keysym
+        if len(key) == 1 and key.isalnum():
+            key = key.upper()
+        elif not re.fullmatch(r"F([1-9]|1[0-2])", key):
+            self.hk_msg.set(t("hk.unsupported", "Bu tuş desteklenmiyor (harf, rakam veya F1–F12 kullanın)."))
+            return "break"
+        mods = []
+        if e.state & 0x0004:
+            mods.append("Ctrl")
+        if e.state & (0x0008 | 0x20000):
+            mods.append("Alt")
+        if e.state & 0x0001:
+            mods.append("Shift")
+        is_fkey = bool(re.fullmatch(r"F\d+", key))
+        if not is_fkey and not mods:
+            self.hk_msg.set(t("hk.need_mod", "Harf ve rakamlar için Ctrl veya Alt gerekir; yazarken yanlışlıkla tetiklenmesin."))
+            return "break"
+        spec = {"mods": mods, "key": key}
+        action = self._hk_active
+        for other, s in self.hotkeys.items():
+            if other != action and s["mods"] == mods and s["key"] == key:
+                self.hk_msg.set(t("hk.conflict", "Bu kısayol zaten başka bir işlemde kullanılıyor."))
+                return "break"
+        old = self.hotkeys[action]
+        self.hotkeys[action] = spec
+        if action in self._apply_hotkeys():
+            self.hotkeys[action] = old
+            self._hk_end(t("hk.in_use", "Bu kısayol başka bir uygulama tarafından kullanılıyor."))
+            return "break"
+        save_hotkeys(self.hotkeys)
+        self.hk_vars[action].set(hotkey_text(spec))
+        self._refresh_hotkey_labels()
+        self._hk_end(t("hk.saved", "Kaydedildi."))
+        return "break"
+
+    def _hk_reset(self):
+        self.hotkeys = json.loads(json.dumps(DEFAULT_HOTKEYS))
+        self._apply_hotkeys()
+        save_hotkeys(self.hotkeys)
+        for action, var in self.hk_vars.items():
+            var.set(hotkey_text(self.hotkeys[action]))
+        self._refresh_hotkey_labels()
+        self.hk_msg.set(t("hk.reset_done", "Varsayılan kısayollar geri yüklendi."))
 
     def _poll_hotkeys(self):
         from ctypes import wintypes
@@ -2277,8 +2447,8 @@ class App(tk.Tk):
             return
         menu = pystray.Menu(
             pystray.MenuItem(t("tray.show", "Göster"), lambda icon, item: self.tray_q.put("show"), default=True),
-            pystray.MenuItem(t("tray.toggle", "Başlat / Durdur (F9)"), lambda icon, item: self.tray_q.put("toggle")),
-            pystray.MenuItem(t("tray.pause", "Duraklat / Devam (F10)"), lambda icon, item: self.tray_q.put("pause")),
+            pystray.MenuItem(t("tray.toggle", "Başlat / Durdur"), lambda icon, item: self.tray_q.put("toggle")),
+            pystray.MenuItem(t("tray.pause", "Duraklat / Devam"), lambda icon, item: self.tray_q.put("pause")),
             pystray.MenuItem(t("tray.quit", "Çıkış"), lambda icon, item: self.tray_q.put("quit")))
         self.tray = pystray.Icon("screen_recorder", make_tray_image(False),
                                  "FeeScreenRec", menu)
