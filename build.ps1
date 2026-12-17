@@ -40,7 +40,7 @@ if (-not $iscc) {
 }
 & $iscc "/DAppVersion=$version" (Join-Path $root "installer.iss")
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup derlemesi başarısız." }
-$setup = Join-Path $root "dist\EkranSesKaydedici-Setup-$version.exe"
+$setup = Join-Path $root "dist\FeeScreenRec-Setup-$version.exe"
 Invoke-Sign $setup
 
 # 3) SHA-256 özeti (indirenin dosyayı doğrulaması için)

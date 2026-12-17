@@ -1,5 +1,5 @@
 """
-Ekran + Ses Kaydedici (Windows)
+FeeScreenRec (Windows): ekran ve ses kaydedici
 
 - Ekran      : mss ile yakalanır (tam monitör veya seçilen bölge), ffmpeg ile H.264 olarak kodlanır.
                NVIDIA (NVENC), AMD (AMF), Intel (QSV) donanımı varsa onu kullanır, yoksa CPU (libx264).
@@ -95,7 +95,7 @@ DRAW_COLORS = {
     "Beyaz": ("#ffffff", (255, 255, 255)),
 }
 DEFAULT_COLOR = "Kırmızı"
-APP_VERSION = "1.3.0"  # kurulum dosyası adı ve pencere başlığı bu değeri kullanır
+APP_VERSION = "1.4.0"  # kurulum dosyası adı ve pencere başlığı bu değeri kullanır
 STROKE_WIDTHS = {"İnce": 2, "Orta": 4, "Kalın": 8}  # çizgi kalınlıkları (piksel)
 DEFAULT_STROKE = "Orta"
 
@@ -1624,11 +1624,99 @@ class RegionSelector(tk.Toplevel):
 
 
 # ============================================================ arayüz (GUI)
+# ============================================================ yardım sekmesi
+# Her bölüm: (başlık anahtarı, Türkçe başlık, gövde anahtarı, Türkçe gövde).
+# İngilizce karşılıkları lang/en.json içindedir.
+HELP_SECTIONS = [
+    ("help.h1", "Karışık ses izi", "help.b1", """Kayıtta sistem sesi ve mikrofon açıksa üç ses izi oluşur: 'Karışık' (ikisinin birleşimi), 'Sistem' ve 'Mikrofon'.
+
+Karışık iz, yalnızca bir ses izini çalan oynatıcılarda bile hem video/oyun sesinin hem sizin sesinizin birlikte duyulmasını sağlar. Ayrı izler ise düzenlemede yalnızca birini kullanmak ya da birinin sesini sonradan ayarlamak içindir.
+
+Ses sekmesindeki 'Karışık ses izi' kutusunu kapatırsanız karışık iz kaydedilmez; dosya biraz küçülür."""),
+    ("help.h2", "Web kamerası (Kamera sekmesi)", "help.b2", """1. 'Web kamerası' listesinden Kamera 0, 1 veya 2'yi seçin. 'Kapalı' ise kamera kullanılmaz.
+2. Konum: kamera penceresinin ekranın hangi köşesinde duracağını seçin (Sağ alt, Sağ üst, Sol alt, Sol üst).
+3. Boyut: ekran genişliğinin 1/6'sı (Küçük), 1/4'ü (Orta) ya da 1/3'ü (Büyük).
+4. Şekil: Dikdörtgen veya Yuvarlak (yuvarlakta görüntü daire içine alınır).
+
+Ayarlar kayda başlarken uygulanır; kayıt sırasında değiştirmek için durdurup yeniden başlatın.
+
+Kamera açılamazsa kayıt başlamaz ve bir hata gösterilir. Bu genellikle kameranın başka bir uygulama tarafından kullanıldığı anlamına gelir. O uygulamayı kapatıp tekrar deneyin ya da başka bir kamera numarası seçin."""),
+    ("help.h3", "Zamanlama", "help.b3", """Kaydı belirli bir saatte kendiliğinden başlatır ve süre dolunca durdurup dosyayı kaydeder.
+
+1. 'Başlangıç (saat:dakika)' kutusuna 14:30 gibi bir saat yazın.
+2. 'Süre (dk)' kutusuna kaç dakika kaydedeceğinizi yazın (1 ile 1440 arası).
+3. 'Zamanla' düğmesine basın. Durum satırında planlanan başlangıç görünür.
+
+Saat geçmişse zamanlama ertesi güne kurulur. 'Zamanlamayı iptal' bekleyen zamanlamayı kaldırır; zaten başlamış bir kaydı durdurmaz (onu F9 ile durdurun). Bir kayıt zaten sürüyorsa zamanlanan başlangıç atlanır.
+
+Önemli: Uygulama açık kalmalıdır. Pencereyi kapatırsanız uygulama sistem tepsisinde çalışmaya devam eder; uygulama tamamen kapatılırsa zamanlama da iptal olur. Bilgisayarın o saatte açık olması gerekir."""),
+    ("help.h4", "Çizim, metin, tıklama halkası ve imleç", "help.b4", """ÇİZİM
+Kayıt sürerken Ctrl+Alt+D tuşuna veya 'Çiz' düğmesine basarak çizim modunu açın. Çizimi fareyle yaparsınız:
+• P: serbest çizgi   • A: ok   • R: dikdörtgen   • T: metin
+• Renk: 1 Kırmızı, 2 Sarı, 3 Yeşil, 4 Mavi, 5 Beyaz (ana pencerede de 'Renk' listesinden seçilir)
+• Çizgi kalınlığı: ana pencerede 'Çizgi' listesinden İnce, Orta ya da Kalın
+• Ctrl+Z son çizimi geri alır. Sağ tık tüm çizimleri siler. Esc çizim modunu kapatır; kayıt devam eder.
+
+METİN
+T aracını seçin, tuvalde istediğiniz yere tıklayın. Açılan kutuya yazın: Enter kaydeder, Esc iptal eder. Metnin boyutu '[' ve ']' tuşlarıyla (ya da ana pencerede 'Metin' listesiyle) Küçük, Orta ya da Büyük yapılır. Türkçe karakterler desteklenir.
+
+TIKLAMA HALKASI
+Fareye tıkladığınızda yarım saniye süren sarı bir halka çıkar. İzleyicinin nereye tıkladığınızı görmesi için kullanılır. Kapalıysa tıklamalar görünmez.
+
+İMLEÇ
+Ekran kaydı Windows'un fare imlecini almadığı için, fare konumu küçük beyaz bir nokta olarak çizilir. Kapalıysa kayıtta imleç görünmez."""),
+    ("help.h5", "Kırpma penceresi (✂ Kırp...)", "help.b5", """Kayıt bittikten sonra açılır; kayıt sürerken kullanılamaz. Birden çok parçayı kesip birleştirebilirsiniz.
+
+1. 'Kaynak ekle...' ile bir MP4 dosyası seçin. Kaynağın süresi üstte yazar.
+2. 'Başlangıç' ve 'Bitiş' alanlarına 12.5 (saniye) ya da 01:23 (dakika:saniye) gibi değerler yazın, 'Parça ekle'ye basın.
+3. Aynı kaynaktan birkaç parça ekleyerek bölümler kesebilir, farklı kaynaklardan parça ekleyerek birleştirebilirsiniz. Listedeki sıra çıktıdaki sıradır; 'Yukarı', 'Aşağı', 'Sil' ve 'Temizle' ile düzenleyin.
+4. 'Kaydet (birleştir)' tek bir dosya üretir. Dosya, ilk parçanın kaynak dosyasının yanına '<ad>_duzenlenmis.mp4' olarak kaydedilir. Orijinal dosya değişmez.
+5. 'Küçük boyut' işaretliyse çıktı küçük kalite profiliyle yeniden kodlanır: dosya daha küçük, kalite biraz daha düşük olur."""),
+    ("help.h6", "Kısayollar", "help.b6", """GENEL (uygulama odakta olmasa da çalışır)
+• F9: Kaydı başlat / durdur
+• F10: Duraklat / devam
+• Ctrl+Alt+D: Çizim modunu aç / kapat
+• Ctrl+Alt+X: Tüm çizimleri temizle
+
+ÇİZİM MODUNDAYKEN
+• 1 – 5: Renk seç (Kırmızı, Sarı, Yeşil, Mavi, Beyaz)
+• P / A / R / T: Serbest çizgi / ok / dikdörtgen / metin
+• [ ve ]: Metin boyutunu küçült / büyüt
+• Ctrl+Z: Son çizimi geri al
+• Sağ tık: Tüm çizimleri temizle
+• Esc: Çizim modundan çık
+
+METİN KUTUSU AÇIKKEN
+• Enter: Metni kaydet
+• Esc: İptal et
+
+KISAYOL TUŞLARI SEÇENEĞİ
+Açıksa, Ctrl / Alt / Win ile basılan tuşlar ile Enter, Esc, F1–F12 gibi özel tuşlar kayda kısa rozet olarak eklenir. Düz harfler ve rakamlar kayda girmez."""),
+]
+
+
+def build_help_tab(frame):
+    """Yardım sekmesi: salt okunur, kaydırılabilir metin."""
+    T = THEME
+    txt = tk.Text(frame, wrap="word", height=20, width=76, bd=0, highlightthickness=0,
+                  bg=T["field"], fg=T["fg"], insertbackground=T["fg"], padx=12, pady=8,
+                  font=("Segoe UI", 10), cursor="arrow")
+    sb = ttk.Scrollbar(frame, orient="vertical", command=txt.yview)
+    txt.configure(yscrollcommand=sb.set)
+    txt.pack(side="left", fill="both", expand=True)
+    sb.pack(side="right", fill="y")
+    txt.tag_configure("h", font=("Segoe UI", 12, "bold"), foreground=T["accent"], spacing1=12, spacing3=4)
+    for hk, hd, bk, bd in HELP_SECTIONS:
+        txt.insert("end", t(hk, hd) + "\n", "h")
+        txt.insert("end", t(bk, bd) + "\n")
+    txt.configure(state="disabled")
+
+
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
         apply_theme(self)
-        self.title(f"Ekran + Ses Kaydedici {APP_VERSION}")
+        self.title(f"FeeScreenRec {APP_VERSION}")
         self.resizable(False, False)
         self.recorder = None
         self.started_at = None
@@ -1786,7 +1874,7 @@ class App(tk.Tk):
 
         # --- Zamanlama
         sch = tab("tab.schedule", "Zamanlama")
-        ttk.Label(sch, text=t("lbl.sched_start", "Zamanlı başlangıç (SS:DD):")).grid(row=0, column=0, sticky="w", **pad)
+        ttk.Label(sch, text=t("lbl.sched_start", "Başlangıç (saat:dakika):")).grid(row=0, column=0, sticky="w", **pad)
         ttk.Entry(sch, textvariable=self.sched_start_var, width=8).grid(row=0, column=1, sticky="w", **pad)
         ttk.Label(sch, text=t("lbl.duration", "Süre (dk):")).grid(row=1, column=0, sticky="w", **pad)
         ttk.Entry(sch, textvariable=self.sched_min_var, width=8).grid(row=1, column=1, sticky="w", **pad)
@@ -1800,6 +1888,8 @@ class App(tk.Tk):
         shr = tab("tab.share", "Paylaşım")
         ttk.Button(shr, text=t("btn.drive", "☁ Drive'a yükle (seçilen kişiler)"),
                    command=self._upload_drive).grid(row=0, column=0, sticky="w", **pad)
+
+        build_help_tab(tab("tab.help", "Yardım"))
 
         # Alt satır: dil seçimi
         foot = ttk.Frame(root)
@@ -2185,7 +2275,7 @@ class App(tk.Tk):
             pystray.MenuItem(t("tray.pause", "Duraklat / Devam (F10)"), lambda icon, item: self.tray_q.put("pause")),
             pystray.MenuItem(t("tray.quit", "Çıkış"), lambda icon, item: self.tray_q.put("quit")))
         self.tray = pystray.Icon("screen_recorder", make_tray_image(False),
-                                 "Ekran + Ses Kaydedici", menu)
+                                 "FeeScreenRec", menu)
         self.tray.run_detached()
 
     def _poll_tray(self):
@@ -2210,7 +2300,7 @@ class App(tk.Tk):
         if self.tray is not None and state != self._tray_state:
             self._tray_state = state
             self.tray.icon = make_tray_image(state)
-            self.tray.title = t("status.recording_plain", "Kaydediliyor") if state else "Ekran + Ses Kaydedici"
+            self.tray.title = t("status.recording_plain", "Kaydediliyor") if state else "FeeScreenRec"
         self.after(150, self._poll_tray)
 
     def _on_window_close(self):

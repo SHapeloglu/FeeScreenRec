@@ -1,7 +1,7 @@
 ﻿; Ekran + Ses Kaydedici - Inno Setup kurulum betiği
 ; Derleme: build.ps1 çalıştırılır (APP_VERSION değerini screen_recorder.py'den okur).
 
-#define AppName "Ekran + Ses Kaydedici"
+#define AppName "FeeScreenRec"
 #ifndef AppVersion
   #define AppVersion "1.0.0"
 #endif
@@ -18,7 +18,7 @@ PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=dist
-OutputBaseFilename=EkranSesKaydedici-Setup-{#AppVersion}
+OutputBaseFilename=FeeScreenRec-Setup-{#AppVersion}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern

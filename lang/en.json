@@ -10,7 +10,7 @@
   "frame.audio": "Audio (on/off, level, gain)",
   "lbl.folder": "Folder:",
   "btn.browse": "Browse...",
-  "lbl.sched_start": "Scheduled start (HH:MM):",
+  "lbl.sched_start": "Start time (hh:mm):",
   "lbl.duration": "Duration (min):",
   "btn.schedule": "Schedule",
   "btn.cancel_schedule": "Cancel schedule",
@@ -126,5 +126,18 @@
   "tab.share": "Sharing",
   "cam.pos": "Position",
   "cam.size": "Size",
-  "cam.shape": "Shape"
+  "cam.shape": "Shape",
+  "help.h1": "Mixed audio track",
+  "help.b1": "When system audio and the microphone are both on, a recording has three audio tracks: 'Mixed' (both combined), 'System' and 'Microphone'.\n\nThe mixed track lets players that play only one audio track still hear both the video/game sound and your voice. The separate tracks are for editing, for example to use only one source or to adjust one of them later.\n\nTurn off 'Mixed audio track' in the Audio tab to skip the mixed track; the file gets a little smaller.",
+  "help.h2": "Webcam (Camera tab)",
+  "help.b2": "1. Choose Camera 0, 1 or 2 from the 'Webcam' list. 'Off' means no camera.\n2. Position: the screen corner where the camera window stays (bottom right, top right, bottom left, top left).\n3. Size: 1/6 (Small), 1/4 (Medium) or 1/3 (Large) of the screen width.\n4. Shape: Rectangle or Round (round crops the image into a circle).\n\nSettings apply when a recording starts; to change them during a recording, stop and start again.\n\nIf the camera cannot be opened, the recording does not start and an error is shown. This usually means another application is using the camera. Close that application and try again, or choose another camera number.",
+  "help.h3": "Schedule",
+  "help.b3": "Starts a recording automatically at a set time and stops it when the duration ends, then saves the file.\n\n1. Type a time such as 14:30 in the 'Start time (hh:mm)' box.\n2. Type how many minutes to record in the 'Duration (min)' box (1 to 1440).\n3. Press 'Schedule'. The planned start appears in the status line.\n\nIf the time has already passed, the schedule is set for the next day. 'Cancel schedule' removes a pending schedule; it does not stop a recording that has already started (stop it with F9). If a recording is already running, the scheduled start is skipped.\n\nImportant: the app must stay open. If you close the window, the app keeps running in the system tray; if the app is fully closed, the schedule is cancelled. The computer must be on at that time.",
+  "help.h4": "Drawing, text, click ring and cursor",
+  "help.b4": "DRAWING\nPress Ctrl+Alt+D or the 'Draw' button during a recording to open drawing mode. Draw with the mouse:\n• P: freehand line   • A: arrow   • R: rectangle   • T: text\n• Color: 1 Red, 2 Yellow, 3 Green, 4 Blue, 5 White (the 'Color' list in the main window does the same)\n• Line width: 'Line' list in the main window: Thin, Medium or Thick\n• Ctrl+Z undoes the last drawing. Right-click clears all drawings. Esc leaves drawing mode; the recording continues.\n\nTEXT\nSelect the T tool and click where you want the text. Type in the box: Enter saves, Esc cancels. The text size changes with '[' and ']' (or the 'Text' list in the main window): Small, Medium or Large. Turkish characters are supported.\n\nCLICK RING\nWhen you click the mouse, a yellow ring appears for half a second, showing viewers where you clicked. If turned off, clicks are not shown.\n\nCURSOR\nScreen capture does not include the Windows mouse pointer, so the pointer position is drawn as a small white dot. If turned off, the cursor does not appear in the recording.",
+  "help.h5": "Trim window (✂ Edit...)",
+  "help.b5": "Opens after a recording has finished; it cannot be used during a recording. You can cut several parts and join them.\n\n1. Use 'Add source...' to choose an MP4 file. Its length is shown at the top.\n2. Type a start and end, such as 12.5 (seconds) or 01:23 (minutes:seconds), then press 'Add segment'.\n3. You can add several segments from one source to cut out parts, or from different sources to join them. The order in the list is the output order; use 'Up', 'Down', 'Delete' and 'Clear' to edit it.\n4. 'Save (merge)' creates one file. It is saved next to the source file of the first segment as '<name>_duzenlenmis.mp4'. The original file is not changed.\n5. If 'Small size' is checked, the output is re-encoded with the small quality profile: a smaller file with slightly lower quality.",
+  "help.h6": "Shortcuts",
+  "help.b6": "GLOBAL (work even when the app is not focused)\n• F9: Start / stop recording\n• F10: Pause / resume\n• Ctrl+Alt+D: Open / close drawing mode\n• Ctrl+Alt+X: Clear all drawings\n\nIN DRAWING MODE\n• 1 – 5: Choose color (Red, Yellow, Green, Blue, White)\n• P / A / R / T: Freehand line / arrow / rectangle / text\n• [ and ]: Decrease / increase text size\n• Ctrl+Z: Undo last drawing\n• Right-click: Clear all drawings\n• Esc: Leave drawing mode\n\nWHILE A TEXT BOX IS OPEN\n• Enter: Save text\n• Esc: Cancel\n\nSHOW KEYBOARD SHORTCUTS OPTION\nWhen on, keys pressed with Ctrl / Alt / Win and special keys such as Enter, Esc and F1–F12 are shown briefly as badges in the recording. Plain letters and digits are not recorded.",
+  "tab.help": "Help"
 }

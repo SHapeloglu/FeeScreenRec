@@ -1,199 +1,291 @@
-# Ekran + Ses Kaydedici (Windows)
+# FeeScreenRec
 
-Ekranı, bilgisayardan çıkan sesi (sistem sesi) ve isteğe bağlı mikrofonu aynı anda kaydeden küçük bir masaüstü uygulaması. Çıktı tek bir MP4 dosyasıdır.
+Windows için ekran ve ses kaydedici. Ekranı, bilgisayardan çıkan sesi (sistem sesi) ve isteğe bağlı mikrofonu aynı anda kaydeder; isteğe bağlı olarak web kamerası görüntüsü ve ekran üzerine çizim ekler. Çıktı tek bir MP4 dosyasıdır.
 
-## Kurulum
+## İçindekiler
 
-1. Python 3.10+ yükleyin (python.org). Kurulumda "Add python.exe to PATH" seçeneğini işaretleyin.
-2. Proje klasöründe PowerShell açıp bağımlılıkları kurun:
+- [Kurulum (son kullanıcı)](#kurulum-son-kullanıcı)
+- [Hızlı başlangıç](#hızlı-başlangıç)
+- [Ana pencere ve sekmeler](#ana-pencere-ve-sekmeler)
+- [Kayıt alanı: ekran, bölge, pencere](#kayıt-alanı-ekran-bölge-pencere)
+- [Ses](#ses)
+- [Kalite ve dosya boyutu](#kalite-ve-dosya-boyutu)
+- [Kısayollar](#kısayollar)
+- [Çizim, metin, tıklama halkası ve imleç](#çizim-metin-tıklama-halkası-ve-imleç)
+- [Web kamerası](#web-kamerası)
+- [Zamanlanmış kayıt](#zamanlanmış-kayıt)
+- [Kayıt kırpma ve birleştirme](#kayıt-kırpma-ve-birleştirme)
+- [Kaydı paylaşma](#kaydı-paylaşma)
+- [Google Drive](#google-drive)
+- [Sistem tepsisi](#sistem-tepsisi)
+- [Dil](#dil)
+- [Güncelleme](#güncelleme)
+- [Geliştirici: çalıştırma ve paketleme](#geliştirici-çalıştırma-ve-paketleme)
+- [Sınırlar ve bilinenler](#sınırlar-ve-bilinenler)
+- [Teşekkür](#teşekkür)
 
-```powershell
-pip install -r requirements.txt
-```
+## Kurulum (son kullanıcı)
 
-`imageio-ffmpeg` ffmpeg'i otomatik getirdiği için ayrıca ffmpeg kurmanız gerekmez.
+1. [Releases](https://github.com/SHapeloglu/FeeScreenRec/releases) sayfasından en son `FeeScreenRec-Setup-<sürüm>.exe` dosyasını indirin.
+2. Dosyayı çalıştırın ve kurulum sihirbazını izleyin. Kurulum kullanıcı klasörüne yapılır; yönetici izni gerekmez.
+3. Kurulum dosyası imzasızdır; Windows SmartScreen uyarısı çıkabilir. "Ek bilgi" → "Yine de çalıştır" ile devam edebilirsiniz.
 
-## Çalıştırma
+Kaldırmak için Windows Ayarlar → Uygulamalar bölümünden FeeScreenRec'i seçin.
 
-```powershell
-python screen_recorder.py
-```
+## Hızlı başlangıç
 
-- **Ekran**: Birden fazla monitörünüz varsa listeden seçin.
-- **FPS**: 15 / 24 / 30 / 60.
-- **Sistem sesini kaydet**: Hoparlörden çıkan sesi (YouTube, oyun, toplantı sesi vb.) kaydeder. Ek bir sanal ses kartı gerekmez.
-- **Mikrofonu kaydet**: Varsayılan mikrofonu kaydeder.
-- **Kaydı Başlat / Durdur**: Kayıt bittiğinde dosya seçilen klasöre `kayit_YYYYAAGG_SSDDSS.mp4` adıyla yazılır.
+1. Uygulamayı açın. Ekran ve alanı seçin (varsayılan: tam ekran).
+2. **Kayıt** sekmesinde FPS ve kaliteyi ayarlayın; **Klasör** kayıtların yazılacağı yeri gösterir.
+3. **● Kaydı Başlat (F9)** düğmesine basın veya F9 tuşuna basın.
+4. Bitirmek için aynı düğmeye ya da F9'a tekrar basın. Dosya seçili klasöre yazılır.
+5. **📂 Gezgin'de göster** ile dosyayı bulun, **✂ Kırp...** ile düzenleyin.
 
-## Kısayollar ve özellikler
+Kayıt dosyası `kayit_` ile başlar ve tarih-saat bilgisi içerir.
 
-- **F9**: Kaydı başlatır / durdurur (uygulama odakta olmasa da çalışır).
-- **F10**: Duraklatır / devam ettirir. Duraklatılan süre kayda girmez.
-- **Bölge seç**: Seçilen monitörün üstünde fareyle bir alan çizersiniz; sadece o alan kaydedilir. **Tam ekran** ile geri dönebilirsiniz. Kaydı Esc ile iptal edebilirsiniz.
+## Ana pencere ve sekmeler
 
-## Dil
+Pencerenin üst kısmında her zaman görünenler: büyük kayıt süresi, durum satırı ve düğmeler (**Kaydı Başlat**, **Duraklat**, **Kırp...**, **Gezgin'de göster**).
 
-Varsayılan dil Türkçedir. Ana penceredeki **Dil** listesinden İngilizce'yi seçebilirsiniz; değişiklik uygulamayı yeniden açtığınızda uygulanır.
+Ayarlar sekmelerde toplanmıştır:
 
-- Çeviriler `lang\<kod>.json` dosyalarındadır (ör. `lang\en.json`). Uygulama açılışta bunları `%LOCALAPPDATA%\EkranSesKaydedici\app.db` (SQLite) veritabanına yazar ve dil seçimini de orada saklar.
-- Yeni bir dil eklemek için `lang\<kod>.json` dosyasını aynı anahtarlarla çevirip `SUPPORTED_LANGS` listesine dili ekleyin.
-- Ana pencere, kırpma penceresi, pencere seçimi, çizim ipuçları, durum mesajları, uyarı kutuları ve tepsi menüsü çevrilmiştir.
-- Kayıt kalitesi, renk ve kalınlık listeleri gibi iç değerler Türkçe kalır; yalnızca gösterilen etiketler çevrilir.
+| Sekme | İçerik |
+|---|---|
+| **Kayıt** | Ekran, alan (bölge/tam ekran/pencere), FPS, kalite, klasör |
+| **Ses** | Sistem sesi ve mikrofon: açma/kapama, canlı seviye, kazanç, karışık ses izi |
+| **Kamera** | Web kamerası seçimi, konum, boyut, şekil |
+| **Çizim ve fare** | Çizim aracı, renk, metin boyutu, çizgi kalınlığı, tıklama halkası, imleç, kısayol tuşları |
+| **Zamanlama** | Belirli saatte otomatik başlatma |
+| **Paylaşım** | Google Drive'a yükleme |
+| **Yardım** | Bu uygulamadaki özelliklerin kısa kullanım kılavuzu |
+
+Alt satırda **Dil** seçici bulunur.
+
+## Kayıt alanı: ekran, bölge, pencere
+
+- **Ekran:** Birden çok monitör varsa listeden seçin.
+- **Tam ekran:** Seçili monitörün tamamı kaydedilir (varsayılan).
+- **Bölge seç:** Monitörün üstünde fareyle bir alan çizersiniz (en az 50×50 piksel); yalnızca o alan kaydedilir.
+- **Pencere:** Açık bir uygulama penceresini seçersiniz; kayıt yalnızca o pencerenin alanını alır. Liste **Yenile** ile güncellenir. Kendi uygulamanızın penceresi listede görünmez.
+
+### Pencere yakalama hakkında
+
+Pencere, Windows'un `PrintWindow` API'siyle alınır. Bu sayede pencerenin üstündeki diğer pencereler **kayda girmez**; pencere başka pencerelerin arkasında olsa da içeriği kaydedilir.
+
+Sınırlar:
+- Pencere kayıt sırasında taşınabilir; kayıt pencerenin içeriğini takip eder.
+- Pencere boyutu kayıt sırasında değişirse kayıt boyutu sabit kalır; boyutu kayıt öncesi ayarlayın.
+- Simge durumuna küçültülmüş pencereler listelenmez.
+- Bazı uygulamalar (oyunlar ve doğrudan GPU'ya çizen uygulamalar) `PrintWindow` ile boş görüntü verebilir. Bu durumda görüntü siyah ya da boş olabilir; o durumda **Bölge seç** veya **Tam ekran** kullanın.
+
+## Ses
+
+**Ses** sekmesinde iki kaynak vardır: **Sistem sesi (hoparlör)** ve **Mikrofon**. Her biri için:
+- Onay kutusu: kaynağı açar/kapatır.
+- Seviye çubuğu: sesin canlı seviyesini gösterir.
+- Kazanç kaydırıcısı: 0–200% arasında ses düzeyini ayarlar. Kayıt sırasında da değiştirebilirsiniz.
+
+Sistem sesi, hoparlörden çıkan sesi (YouTube, oyun, toplantı) ek bir sanal ses kartı olmadan alır.
+
+### Karışık ses izi
+
+Sistem sesi ve mikrofon birlikte açıksa kayıtta üç ses izi oluşur:
+
+1. **Karışık** (varsayılan): İki kaynağın birleşimi. Yalnızca bir ses izini çalan oynatıcılarda bile hem video sesini hem sesinizi birlikte duyarsınız.
+2. **Sistem**: Yalnızca sistem sesi.
+3. **Mikrofon**: Yalnızca mikrofon.
+
+Ayrı izler, kayıt sonrasında yalnızca bir kaynağı kullanmak ya da birinin sesini sonradan ayarlamak içindir. **Karışık ses izi** kutusunu kapatırsanız karışık iz kaydedilmez ve dosya biraz küçülür.
 
 ## Kalite ve dosya boyutu
 
-Ana penceredeki **Kalite** listesinden bir profil seçin:
+**Kayıt** sekmesindeki **Kalite** listesinden bir profil seçin:
 
 - **Yüksek:** En iyi görüntü, en büyük dosya. Ses 256 kbps.
 - **Standart (varsayılan):** Dengeli. Ses 192 kbps.
 - **Küçük:** Daha küçük dosya; metin ve arayüz genelde okunur kalır. Ses 128 kbps.
 
-**Karışık ses izi** kutusunu kapatırsanız, ilk ses izi (tüm seslerin karışımı) kaydedilmez; yalnızca sistem ve mikrofon izleri kalır. Bu, ses boyutunu yaklaşık üçte bir azaltır.
-
 Kırpma penceresindeki **Küçük boyut** kutusu, düzenlenmiş kaydı küçük profille yeniden kodlar.
 
-Not: Boyut farkı içeriğe bağlıdır. Sabit bir test kaynağında Küçük, Standart'a göre yaklaşık %39 daha küçük çıktı.
+Not: Boyut farkı içeriğe bağlıdır. Sabit bir test kaynağında Küçük profil, Standart'a göre yaklaşık %39 daha küçük çıktı.
 
-## Pencere yakalama
+Kodlayıcı seçimi otomatiktir: NVIDIA (NVENC), AMD (AMF) ve Intel (QSV) donanım kodlayıcıları sırayla denenir, çalışan ilk kodlayıcı kullanılır; hiçbiri yoksa CPU (libx264) kullanılır. Hangisinin kullanıldığı durum satırında yazar.
 
-**Pencere** düğmesiyle açık bir uygulama penceresini seçebilirsiniz; kayıt yalnızca o pencerenin alanını alır. Liste **Yenile** ile güncellenir; kendi uygulamanın penceresi listede görünmez.
+## Kısayollar
 
-Pencere, Windows'un `PrintWindow` API'si ile alınır: pencerenin üstündeki diğer pencereler **kayda girmez**; pencere başka pencerelerin arkasında olsa da içeriği kaydedilir.
+**Genel (uygulama odakta olmasa da çalışır):**
 
-Sınırlar:
-- Pencere kayıt sırasında taşınabilir; kayıt, pencerenin içeriğini takip eder. Ancak pencere boyutu kayıt sırasında değişirse kayıt boyutu sabit kalır; boyutu kayıt öncesi ayarlayın.
-- Simge durumuna küçültülmüş pencereler listelenmez.
-- Bazı uygulamalar (ör. oyunlar, doğrudan GPU'ya çizen uygulamalar) `PrintWindow` ile boş görüntü verebilir. Bu durumda kayıt otomatik olarak ekran yakalamaya döner; o zaman üstteki pencereler görünür.
+| Tuş | İşlev |
+|---|---|
+| **F9** | Kaydı başlat / durdur |
+| **F10** | Duraklat / devam. Duraklatılan süre kayda girmez |
+| **Ctrl+Alt+D** | Çizim modunu aç / kapat |
+| **Ctrl+Alt+X** | Tüm çizimleri temizle |
 
-## Google Drive'a yükleme (yalnızca seçilen kişiler)
+**Çizim modundayken:**
 
-**☁ Drive'a yükle** düğmesi son kaydı kendi Google Drive'ınıza yükler ve bağlantıyı yalnızca girdiğiniz Google hesaplarına açar. Bağlantı herkese açık olmaz.
+| Tuş | İşlev |
+|---|---|
+| **1 – 5** | Renk: Kırmızı, Sarı, Yeşil, Mavi, Beyaz |
+| **P / A / R / T** | Serbest çizgi / ok / dikdörtgen / metin |
+| **[** ve **]** | Metin boyutunu küçült / büyüt |
+| **Ctrl+Z** | Son çizimi geri al |
+| **Sağ tık** | Tüm çizimleri temizle |
+| **Esc** | Çizim modundan çık (kayıt devam eder) |
 
-- İlk kullanımda tarayıcıda Google girişi açılır; izin, yalnızca uygulamanın yüklediği dosyalara erişim verir (`drive.file`).
-- Oturum bilgisi `%LOCALAPPDATA%\EkranSesKaydedici\drive_token.json` dosyasında tutulur. Bu dosyayı kimseyle paylaşmayın.
-- Geliştirici için: Google Cloud'da bir **Masaüstü uygulaması** OAuth istemcisi oluşturup kimliği `GOOGLE_CLIENT_ID` ve `GOOGLE_CLIENT_SECRET` sabitlerine yazın. Boşken düğme yalnızca bilgi mesajı verir.
+**Metin kutusu açıkken:** Enter kaydeder, Esc iptal eder.
 
-## Kaydı paylaşma (Dosya Gezgini)
-
-Son kaydı **📂 Gezgin'de göster** düğmesiyle Dosya Gezgini'nde açabilirsiniz; dosya seçili gelir ve doğrudan e-postaya, sohbete ya da sürücünüze sürükleyebilirsiniz. Bu düğme hiçbir yere yükleme yapmaz; dosya yalnızca bilgisayarınızda kalır.
-
-## Güncelleme
-
-Uygulama, `UPDATE_MANIFEST_URL` adresi tanımlıysa açılışta yeni sürüm arar. Yeni sürüm varsa size sorar; onaylarsanız kurulum dosyasını indirir, SHA-256 özetini doğrular ve kurulumu çalıştırıp uygulamayı günceller. Kayıt sürerken soru sorulmaz. Özet tutmazsa kurulum iptal edilir.
-
-Sürüm bilgi dosyası (`latest.json`) şu biçimdedir: `version`, `url` (https), `sha256`. `build.ps1`, `UPDATE_BASE_URL` ortam değişkeni verilirse bu dosyayı üretir.
-
-## Kurulum dosyası oluşturma (geliştirici)
-
-Sürüm numarası `screen_recorder.py` içindeki `APP_VERSION` sabitinden gelir. Kurulum dosyası için:
-
-1. [Inno Setup 6](https://jrsoftware.org/isinfo.php) kurun.
-2. Proje klasöründe `build.ps1` çalıştırın. Betik EXE'yi derler, `dist\EkranSesKaydedici-Setup-<sürüm>.exe` kurulum dosyasını üretir ve SHA-256 özetini `.sha256` dosyasına yazar.
-3. İmzalamak için `SIGN_CMD` ortam değişkenine imzalama komutunu verin (ayrıntı `build.ps1` başındadır).
-
-## Zamanlanmış kayıt
-
-Ana penceredeki **Zamanlı başlangıç (SS:DD)** alanına saati (ör. `14:30`) ve **Süre (dk)** alanına dakikayı yazıp **Zamanla**'ya basın. Kayıt o saatte kendiliğinden başlar ve süre dolunca durup dosyayı kaydeder.
-
-- Saat geçmişse zamanlama ertesi güne kurulur.
-- **Zamanlamayı iptal** bekleyen başlangıcı kaldırır. Zaten başlamış bir kayıt iptal edilmez, devam eder.
-- Uygulama ve bilgisayar o saatte açık olmalıdır. Uygulama simge durumundayken de çalışır, ama kapatılmış olursa zamanlama da kalkar.
-- Zamanlı kaydı elle durdurursanız, otomatik durdurma iptal olur.
-
-## Kayıt düzenleme (kırpma, çoklu kesim, birleştirme)
-
-"Kayıt Kırp" penceresi artık bir düzenleyici:
-
-1. **Kaynak ekle...** ile bir veya birden çok MP4 seçin.
-2. Kaynağı seçip **Başlangıç** ve **Bitiş** girin, **Parça ekle** deyin. Aynı kaynaktan birden çok parça ekleyerek kesim yapabilirsiniz.
-3. Farklı kaynaklardan da parça ekleyebilirsiniz; liste yukarıdan aşağıya bu sırayla birleştirilir. **Yukarı / Aşağı / Sil / Temizle** ile listeyi düzenleyin.
-4. **Kaydet (birleştir)** ile tek bir `*_duzenlenmis.mp4` dosyası oluşur.
-
-Not: Birleştirmede kaynakların ses izi sayısı farklıysa, en az ses izi olan kaynağın sayısı kadar ses izi korunur. Çıktı, ilk parçanın kaynağının çözünürlüğüne ölçeklenir.
-
-## Tıklama vurgulama ve imleç
-
-- **Tıklamaları vurgula**: Fare tıklandığında sarı bir halka büyüyüp yaklaşık yarım saniyede kaybolur. Sol ve sağ tıklamaların ikisi de vurgulanır; duraklamada tıklamalar kaydedilmez.
-- **İmleci göster**: Ekran yakalama imleci almadığı için, fare konumu küçük beyaz bir noktayla gösterilir. (Bu bir nokta, ok şeklinde değil.)
-
-- **Kısayol tuşları**: Ctrl, Alt veya Win ile birlikte basılan tuşlar (ör. `Ctrl+S`, `Ctrl+Shift+Z`) ile Enter, Esc, Tab, Backspace, boşluk, ok tuşları ve F1–F12 ekranın alt ortasında kısa süre rozet olarak görünür.
+**Kısayol tuşları seçeneği:** Açıksa Ctrl, Alt veya Win ile basılan tuşlar (ör. `Ctrl+S`, `Ctrl+Shift+Z`) ile Enter, Esc, Tab, Backspace, boşluk, ok tuşları ve F1–F12 ekranın alt ortasında kısa süre rozet olarak görünür.
 
 **Gizlilik:** Düz harf ve rakamlar (yazdığınız metin) ve Shift ile yazılan harfler **kayda girmez**. Parolanızı yazdığınızda videoda görünmez. Yine de kısayol olarak kullandığınız tuşlar (ör. Ctrl+V) görünür.
 
-Üç seçenek de (tıklama halkası, imleç, kısayol tuşları) kayıt başlamadan açılıp kapatılabilir.
+## Çizim, metin, tıklama halkası ve imleç
 
-## Ses seviyesi ve kodlama
+### Çizim
 
-- **Ses**: Sistem sesi ve mikrofon için ayrı canlı seviye çubuğu ve % kazanç kaydırıcısı vardır. Kazanç durdururken uygulanır, kayıt sırasında da değiştirebilirsiniz (0–200%).
-- **Donanım hızlandırma**: Kayıt başlarken NVIDIA (NVENC), AMD (AMF) ve Intel (QSV) kodlayıcılar sırayla denenir; çalışan ilk kodlayıcı kullanılır. Hiçbiri yoksa CPU (libx264) kullanılır. Durum çubuğunda hangi kodlayıcının kullanıldığı yazar.
+Kayıt sürerken **Ctrl+Alt+D** tuşuna veya **🖍 Çiz** düğmesine basarak çizim modunu açın. Çizimi fareyle yaparsınız:
 
-## Ekran üzerine çizim
+- **P** serbest çizgi, **A** ok, **R** dikdörtgen: Ok ve dikdörtgen için başlangıç noktasından sürükleyip bırakın.
+- **Renk**: 1–5 tuşlarıyla ya da ana pencerede **Renk** listesinden seçin.
+- **Çizgi**: İnce (2 px), Orta (4 px) veya Kalın (8 px). Seçim sonra çizilen şekillere uygulanır.
+- **Ctrl+Z**: son çizimi geri alır. **Sağ tık** tüm çizimleri temizler. **Ctrl+Alt+X** de tüm çizimleri siler.
+- **Esc** veya **Ctrl+Alt+D** çizim modunu kapatır; kayıt devam eder.
 
-Kayıt sürerken **Ctrl+Alt+D** (veya **🖍 Çiz** düğmesi) ile çizim modunu açın: ekran hafifçe karartılır ve farenin sol tuşuyla kırmızı çizgi çizebilirsiniz.
+Her çizim, çizildiği andaki rengiyle kaydedilir; renk sonradan değişirse önceki çizimler etkilenmez.
 
-- **Ctrl+Alt+D** veya **Esc**: çizim modunu kapatır (kayıt devam eder).
-- **Araçlar** (çizim modundayken): **P** serbest çizgi, **A** ok, **R** dikdörtgen, **T** metin.
-  - Ok ve dikdörtgen: farenin sol tuşuyla başlangıç noktasından sürükleyin, bırakınca çizilir.
-  - Metin: tıklanan yere bir kutu açılır; yazıp **Enter** ile kaydedin, **Esc** ile iptal edin. Türkçe karakterler desteklenir; metin siyah kenarlıkla çizilir.
-- **Ctrl+Z**: son açıklamayı geri alır (metin kutusu açıkken yoksayılır).
-- **Çizgi** listesi: İnce (2 px), Orta (4 px) veya Kalın (8 px). Seçim sonra çizilen şekil ve çizgilere uygulanır; önceki çizimler değişmez.
-- **[ ]** tuşları: metin boyutunu küçültür / büyütür (Küçük 20, Orta 32, Büyük 48 px). Ana pencerede **Metin** listesinden de seçilebilir.
-- **1–5 tuşları** (çizim modundayken): renk seçer — Kırmızı, Sarı, Yeşil, Mavi, Beyaz. Ana pencerede de **Çizgi rengi** listesinden seçebilirsiniz.
-- Her çizgi çizildiği andaki rengiyle kaydedilir; sonradan renk değiştirmek mevcut çizgileri etkilemez.
-- **Ctrl+Alt+X**: tüm çizgileri temizler.
-- Sağ tık: çizgileri temizler (çizim modundayken).
+### Metin
 
-Çizgiler kaydedilen videoya, çizildikleri andan itibaren işlenir. Karartma ve çizim katmanı kayda girmez; yalnızca çizgiler görünür. Bu, Windows 10 (2004 ve sonrası) ve Windows 11 üzerinde çalışır. Daha eski bir Windows sürümünde karartma kayda da girebilir.
+Metin eklemek için:
 
-## Kayıt kırpma
+1. **T** tuşuyla metin aracını seçin.
+2. Tuvalde metnin başlayacağı yere tıklayın. Bir kutu açılır.
+3. Metni yazın. **Enter** kaydeder, **Esc** iptal eder.
 
-Ana pencerede **✂ Kırp...** düğmesine basın. Son kaydedilen dosya otomatik açılır (başka bir dosya için **Seç...**). Başlangıç ve bitiş değerlerini saniye (`12.5`) veya `SS:SS` / `DD:SS.ms` biçiminde girin ve **Kırp ve Kaydet**'e basın. Sonuç aynı klasörde `…_kirpilmis.mp4` adıyla kaydedilir; orijinal dosya değişmez. Kırpma sırasında tüm ses izleri korunur. Kırpma kayıt durdurulmuşken yapılabilir.
+Metnin boyutu **[** ve **]** tuşlarıyla ya da ana pencerede **Metin** listesinden (Küçük / Orta / Büyük) seçilir. Türkçe karakterler desteklenir; metin siyah kenarlıkla çizilir.
+
+### Tıklama halkası
+
+**Tıklama halkası** açıksa fareye tıkladığınızda sarı bir halka büyüyüp yaklaşık yarım saniyede kaybolur. Bu, izleyicinin nereye tıkladığınızı görmesini sağlar. Kapalıysa tıklamalar görünmez.
+
+### İmleç
+
+Ekran yakalama Windows'un fare imlecini almaz. **İmleç** açıksa fare konumu kayıtta küçük beyaz bir nokta olarak çizilir. Kapalıysa kayıtta imleç görünmez.
 
 ## Web kamerası
 
-"Web kamerası" listesinden bir kamera (Kamera 0, 1 veya 2) seçerseniz, kamera görüntüsü ekran kaydına bir pencere olarak eklenir. Pencerenin ayarları:
+**Kamera** sekmesinde **Web kamerası** listesinden Kamera 0, 1 veya 2'yi seçerseniz kamera görüntüsü ekran kaydının üstüne bir pencere olarak eklenir.
 
-- **Konum**: Sağ alt (varsayılan), Sağ üst, Sol alt, Sol üst.
-- **Boyut**: Küçük (ekran genişliğinin 1/6'sı), Orta (1/4, varsayılan), Büyük (1/3).
-- **Şekil**: Dikdörtgen (varsayılan) veya Yuvarlak (kameradan kare kırpılıp daire içine alınır).
+- **Konum:** Sağ alt (varsayılan), Sağ üst, Sol alt, Sol üst.
+- **Boyut:** Küçük (ekran genişliğinin 1/6'sı), Orta (1/4, varsayılan), Büyük (1/3).
+- **Şekil:** Dikdörtgen (varsayılan) veya Yuvarlak (kare kırpılıp daire içine alınır).
 
-Ayarlar kayıt başlarken uygulanır; kayıt sırasında değiştirmek için durdurup yeniden başlatın. Duraklatma kamerayı da duraklatır. Kamera açılamazsa (başka bir uygulama kullanıyorsa veya indeks yanlışsa) kayıt başlamaz ve hata mesajı gösterilir. Hangi kameranın hangi indeks olduğunu deneyerek bulabilirsiniz.
+Ayarlar kayda başlarken uygulanır; kayıt sırasında değiştirmek için durdurup yeniden başlatın. Duraklatma kamerayı da duraklatır.
+
+Kamera açılamazsa (genellikle başka bir uygulama kullanıyorsa ya da numara yanlışsa) kayıt başlamaz ve bir hata gösterilir. Doğru kamera numarasını deneyerek bulabilirsiniz.
+
+## Zamanlanmış kayıt
+
+**Zamanlama** sekmesinde:
+
+1. **Başlangıç (saat:dakika)** alanına `14:30` gibi bir saat yazın.
+2. **Süre (dk)** alanına kaç dakika kaydedeceğinizi yazın (1–1440).
+3. **Zamanla**'ya basın. Durum satırında planlanan başlangıç görünür.
+
+Kayıt o saatte kendiliğinden başlar ve süre dolunca durup dosyayı kaydeder.
+
+- Saat geçmişse zamanlama ertesi güne kurulur.
+- **Zamanlamayı iptal** bekleyen başlangıcı kaldırır. Zaten başlamış bir kaydı durdurmaz; onu F9 ile durdurun.
+- Bir kayıt zaten sürüyorsa zamanlanan başlangıç atlanır.
+- Uygulama açık kalmalıdır. Pencereyi kapatmak uygulamayı tepsiye gizler ve zamanlama çalışmaya devam eder; uygulama tamamen kapatılırsa zamanlama iptal olur. Bilgisayar o saatte açık olmalıdır.
+
+## Kayıt kırpma ve birleştirme
+
+Kayıt bittikten sonra **✂ Kırp...** düğmesiyle açılan pencere bir düzenleyicidir. Kayıt sürerken kullanılamaz.
+
+1. **Kaynak ekle...** ile bir veya birden çok MP4 seçin. Kaynağın süresi üstte yazar.
+2. **Başlangıç** ve **Bitiş** alanlarına `12.5` (saniye) ya da `01:23` (dakika:saniye) gibi değerler yazın, **Parça ekle**'ye basın.
+3. Aynı kaynaktan birkaç parça ekleyerek bölümler kesebilir, farklı kaynaklardan parça ekleyerek birleştirebilirsiniz. Listedeki sıra çıktıdaki sıradır; **Yukarı**, **Aşağı**, **Sil** ve **Temizle** ile düzenleyin.
+4. **Kaydet (birleştir)** tek bir dosya üretir. Dosya, ilk parçanın kaynak dosyasının yanına `<ad>_duzenlenmis.mp4` olarak kaydedilir. Orijinal dosya değişmez.
+5. **Küçük boyut** işaretliyse çıktı küçük kalite profiliyle yeniden kodlanır.
+
+## Kaydı paylaşma
+
+**📂 Gezgin'de göster** düğmesi son kaydı Dosya Gezgini'nde seçili olarak açar; dosyayı doğrudan e-postaya, sohbete ya da sürücünüze sürükleyebilirsiniz. Bu düğme hiçbir yere yükleme yapmaz.
+
+## Google Drive
+
+**Paylaşım** sekmesindeki **☁ Drive'a yükle** düğmesi son kaydı kendi Google Drive'ınıza yükler ve bağlantıyı **yalnızca girdiğiniz Google hesaplarına** açar. Bağlantı herkese açık olmaz.
+
+- İlk kullanımda tarayıcıda Google girişi açılır. İzin yalnızca uygulamanın yüklediği dosyalara erişim verir (`drive.file`).
+- Yüklenen bağlantı panoya kopyalanır.
+- Oturum bilgisi `%LOCALAPPDATA%\EkranSesKaydedici\drive_token.json` dosyasında tutulur. Bu dosyayı kimseyle paylaşmayın.
+- Geliştirici için: Google Cloud'da bir **Masaüstü uygulaması** OAuth istemcisi oluşturup kimliği ve sırrı `GOOGLE_CLIENT_ID` ve `GOOGLE_CLIENT_SECRET` sabitlerine yazın. Bu sabitler boşken düğme yalnızca bilgi mesajı verir.
 
 ## Sistem tepsisi
 
-Pencereyi kapatmak uygulamayı kapatmaz; pencere sistem tepsisine gizlenir ve kayıt sürer. Tepsi ikonu boşta **mavi**, kayıt sırasında **kırmızı** olur. İkona sağ tıklayarak Başlat/Durdur, Duraklat/Devam yapabilir veya Çıkış'ı seçebilirsiniz. Tamamen kapatmak için tepsi menüsünden **Çıkış**'ı seçin (kayıt varsa önce durdurulur ve kaydedilir).
+Pencereyi kapatmak uygulamayı kapatmaz; pencere sistem tepsisine gizlenir ve kayıt sürer. Tepsi ikonu boşta **mavi**, kayıt sırasında **kırmızı** olur.
 
-## Ses izleri
+Tepsi ikonuna sağ tıklayarak **Göster**, **Başlat / Durdur (F9)**, **Duraklat / Devam (F10)** ve **Çıkış** komutlarına ulaşabilirsiniz. Uygulamayı tamamen kapatmak için **Çıkış**'ı seçin; kayıt varsa önce durdurulup kaydedilir.
 
-Sistem sesi ve mikrofon birlikte kaydedildiğinde MP4 içinde üç ses izi bulunur:
+## Dil
 
-1. **Karışık** (varsayılan): İki kaynağın birleşimi; çoğu oynatıcı bunu çalar.
-2. **Sistem**: Yalnızca sistem sesi.
-3. **Mikrofon**: Yalnızca mikrofon.
+Varsayılan dil Türkçedir. Alt satırdaki **Dil** listesinden İngilizce seçebilirsiniz; değişiklik uygulamayı yeniden açtığınızda geçerli olur.
 
-Bu sayede sonradan bir ses kaynağını ayrı ayrı düzenleyebilirsiniz.
+- Çeviriler `lang\<kod>.json` dosyalarındadır (ör. `lang\en.json`). Uygulama açılışta bunları `%LOCALAPPDATA%\EkranSesKaydedici\app.db` (SQLite) veritabanına yazar ve dil seçimini de orada saklar.
+- Yeni dil eklemek için `lang\<kod>.json` dosyasını aynı anahtarlarla çevirin ve `SUPPORTED_LANGS` listesine ekleyin.
+- Görünen metinlerin tamamı (sekmeler, Yardım dahil) çevrilmiştir. Kayıt kalitesi, renk ve kalınlık seçeneklerinin iç değerleri Türkçe kalır; yalnızca gösterilen etiketler çevrilir.
 
-## Nasıl çalışır
+## Güncelleme
 
-- Ekran `mss` ile yakalanır ve `libx264` ile sıkıştırılır.
-- Sistem sesi WASAPI loopback ile alınır. Ses olmadığı anlarda sessizlik eklenerek ses ile görüntü senkron tutulur.
-- Durdurulunca iki ses kaynağı (sistem + mikrofon) `amix` ile karıştırılıp AAC olarak videoya eklenir.
+Uygulama açılışta yeni sürüm arar. Yeni sürüm varsa size sorar; onaylarsanız kurulum dosyasını indirir, SHA-256 özetini doğrular, kurulumu çalıştırır ve uygulamayı günceller. Kayıt sürerken soru sorulmaz. Özet tutmazsa kurulum iptal edilir.
 
-## EXE olarak paketleme (isteğe bağlı)
+## Geliştirici: çalıştırma ve paketleme
+
+### Kaynaktan çalıştırma
+
+Python 3.10+ kurun (python.org; "Add python.exe to PATH" seçeneğini işaretleyin), ardından proje klasöründe:
+
+```powershell
+pip install -r requirements.txt
+python screen_recorder.py
+```
+
+`imageio-ffmpeg` ffmpeg'i otomatik getirir; ayrıca ffmpeg kurmanız gerekmez.
+
+### Kurulum dosyası üretme
+
+1. [Inno Setup 6](https://jrsoftware.org/isinfo.php) kurun.
+2. Proje klasöründe çalıştırın:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+```
+
+Betik EXE'yi derler (`dist\screen_recorder.exe`), kurulum dosyasını üretir (`dist\FeeScreenRec-Setup-<sürüm>.exe`) ve SHA-256 özetini `.sha256` dosyasına yazar. Sürüm numarası `screen_recorder.py` içindeki `APP_VERSION` sabitinden gelir.
+
+- `SIGN_CMD` ortam değişkeni verilirse EXE ve kurulum dosyası imzalanır (ayrıntı `build.ps1` başındadır).
+- `UPDATE_BASE_URL` verilirse güncelleme bilgi dosyası (`latest.json`) üretilir.
+
+### Sürüm bilgi dosyası
+
+`latest.json` şu alanları içerir: `version`, `url` (https), `sha256`. Uygulama bu dosyayı `UPDATE_MANIFEST_URL` adresinden okur.
+
+### Yalnızca EXE (kurulum olmadan)
 
 ```powershell
 pip install pyinstaller
-pyinstaller --onefile --windowed --name screen_recorder screen_recorder.py
+pyinstaller --onefile --windowed --name screen_recorder --add-data "lang;lang" screen_recorder.py
 ```
 
-Çıktı `dist\screen_recorder.exe` olur (yaklaşık 64 MB; ffmpeg dahil olduğu için büyüktür). EXE'yi çift tıklayarak doğrudan çalıştırabilirsiniz, Python kurulu olması gerekmez.
+`--add-data` bayrağı çeviri dosyalarını EXE'ye ekler; bu olmadan İngilizce dil seçeneği çalışmaz. Çıktı yaklaşık 145 MB'tır; ffmpeg ve OpenCV dahil olduğu için büyüktür.
+
+## Sınırlar ve bilinenler
+
+- `pyaudiowpatch` bazı çok yeni Python sürümleri için wheel yayınlamayabilir. Kurulum hata verirse Python 3.12 kullanın.
+- Kayıt sırasında ses cihazını değiştirirseniz (ör. kulaklık takmak) o oturumda ses kaynağı eski cihazda kalabilir; yeni bir kayıt başlatmanız yeterlidir.
+- Pencere yakalama bazı uygulamalarda boş görüntü verebilir (bkz. yukarıdaki bölüm).
+- Kurulum dosyası imzasızdır.
+- Uygulamanın iç dosya adları (`screen_recorder.exe`, `%LOCALAPPDATA%\EkranSesKaydedici`) önceki sürümlerle uyum için değiştirilmedi; yalnızca görünen ad FeeScreenRec oldu.
 
 ## Teşekkür
 
 Duraklat/devam, bölge seçimi ve genel kısayol fikirleri [MusaibShaikh/Screen-Recorder](https://github.com/MusaibShaikh/Screen-Recorder) (MIT lisanslı) projesinden esinlenmiştir. Kod bu projeden kopyalanmadı; kendi uygulamamıza göre yeniden yazıldı.
-
-## Notlar
-
-- `pyaudiowpatch` bazı çok yeni Python sürümleri için wheel yayınlamayabilir. Kurulum hata verirse Python 3.12 kullanın.
-- Sistem sesi ve mikrofon aynı anda açıksa iki ses birlikte kaydedilir.
-- Kayıt sırasında ses cihazını değiştirirseniz (ör. kulaklık takmak) o oturumda ses kaynağı eski cihazda kalabilir; yeni kayıt başlatmanız yeterlidir.
