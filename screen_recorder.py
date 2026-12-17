@@ -31,7 +31,7 @@ import queue
 import urllib.request
 import re
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
+from tkinter import ttk, filedialog, messagebox, simpledialog
 
 import numpy as np
 import mss
@@ -727,6 +727,88 @@ class Recorder:
         cmd += ["-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
                 "-movflags", "+faststart", self.out_path]
         subprocess.run(cmd, check=True, creationflags=CREATE_NO_WINDOW)
+
+
+# ============================================================ google drive
+# Google Cloud'da oluşturulan Masaüstü uygulaması OAuth istemcisi. Boşsa Drive özelliği kapalıdır.
+GOOGLE_CLIENT_ID = ""
+GOOGLE_CLIENT_SECRET = ""
+DRIVE_SCOPES = ["https://www.googleapis.com/auth/drive.file"]  # yalnızca uygulamanın yüklediği dosyalar
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def parse_emails(text):
+    """Virgül, noktalı virgül veya boşlukla ayrılmış adresleri listeler. Geçersizse ValueError."""
+    emails = [e.strip() for e in re.split(r"[,;\s]+", text) if e.strip()]
+    if not emails:
+        raise ValueError("En az bir e-posta adresi girin.")
+    bad = [e for e in emails if not EMAIL_RE.match(e)]
+    if bad:
+        raise ValueError("Geçersiz e-posta adresi: " + ", ".join(bad))
+    return emails
+
+
+def _drive_token_path():
+    folder = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "EkranSesKaydedici")
+    os.makedirs(folder, exist_ok=True)
+    return os.path.join(folder, "drive_token.json")
+
+
+def drive_credentials():
+    """Kayıtlı oturumu kullanır ya da yeniler; gerekirse tarayıcıda Google girişi başlatır."""
+    from google.oauth2.credentials import Credentials
+    from google.auth.transport.requests import Request
+    from google_auth_oauthlib.flow import InstalledAppFlow
+
+    token_path = _drive_token_path()
+    creds = None
+    if os.path.exists(token_path):
+        creds = Credentials.from_authorized_user_file(token_path, DRIVE_SCOPES)
+    if creds and creds.valid:
+        return creds
+    if creds and creds.expired and creds.refresh_token:
+        creds.refresh(Request())
+    else:
+        client = {"installed": {
+            "client_id": GOOGLE_CLIENT_ID, "client_secret": GOOGLE_CLIENT_SECRET,
+            "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+            "token_uri": "https://oauth2.googleapis.com/token",
+            "redirect_uris": ["http://localhost"]}}
+        flow = InstalledAppFlow.from_client_config(client, DRIVE_SCOPES)
+        creds = flow.run_local_server(port=0)
+    with open(token_path, "w", encoding="utf-8") as f:
+        f.write(creds.to_json())
+    return creds
+
+
+def upload_and_share(service, path, share_emails, progress=None):
+    """Dosyayı Drive'a yükler ve yalnızca verilen adreslere okuma izni verir. Bağlantıyı döndürür.
+
+    'anyone' izni verilmez: bağlantıyı herkes değil, yalnızca listedeki Google hesapları açabilir.
+    """
+    from googleapiclient.http import MediaFileUpload
+
+    media = MediaFileUpload(path, mimetype="video/mp4", resumable=True, chunksize=8 * 1024 * 1024)
+    request = service.files().create(body={"name": os.path.basename(path)}, media_body=media,
+                                     fields="id, webViewLink")
+    response = None
+    while response is None:
+        status, response = request.next_chunk()
+        if status and progress:
+            progress(status.progress())
+    file_id = response["id"]
+    for email in share_emails:
+        service.permissions().create(
+            fileId=file_id, body={"type": "user", "role": "reader", "emailAddress": email},
+            sendNotificationEmail=True, fields="id").execute()
+    return response.get("webViewLink")
+
+
+def drive_upload(path, share_emails, progress=None):
+    from googleapiclient.discovery import build
+
+    service = build("drive", "v3", credentials=drive_credentials(), cache_discovery=False)
+    return upload_and_share(service, path, share_emails, progress)
 
 
 # ============================================================ güncelleme
@@ -1521,6 +1603,10 @@ class App(tk.Tk):
         self.pause_btn.pack(side="left", padx=4)
         ttk.Button(btns, text="✂ Kırp...", width=12, command=self._open_trim).pack(side="left", padx=4)
         ttk.Button(btns, text="📂 Gezgin'de göster", command=self._reveal_last).pack(side="left", padx=4)
+        drive_row = ttk.Frame(frm)
+        drive_row.grid(row=10, column=0, columnspan=3, pady=(0, 8))
+        ttk.Button(drive_row, text="☁ Drive'a yükle (seçilen kişiler)",
+                   command=self._upload_drive).pack(side="left", padx=4)
 
         draw_row = ttk.Frame(frm)
         draw_row.grid(row=8, column=0, columnspan=3, pady=(0, 8))
@@ -1613,6 +1699,56 @@ class App(tk.Tk):
             subprocess.Popen(f'explorer /select,"{os.path.normpath(path)}"')
         else:
             subprocess.Popen(["xdg-open", os.path.dirname(path)])
+
+    def _upload_drive(self):
+        """Son kaydı Drive'a yükler; bağlantıyı yalnızca girilen Google hesapları açabilir."""
+        path = self.last_output
+        if not path or not os.path.exists(path):
+            messagebox.showinfo("Bilgi", "Yüklenecek kayıt yok. Önce bir kayıt yapın.")
+            return
+        if not GOOGLE_CLIENT_ID:
+            messagebox.showinfo("Bilgi", "Google Drive bağlantısı bu sürümde yapılandırılmamış.")
+            return
+        raw = simpledialog.askstring(
+            "Paylaşılacak kişiler",
+            "Bağlantıyı açabilecek Google e-posta adreslerini yazın\n(virgülle ayırın):", parent=self)
+        if not raw:
+            return
+        try:
+            emails = parse_emails(raw)
+        except ValueError as e:
+            messagebox.showerror("Hata", str(e))
+            return
+
+        result = {}
+
+        def worker():
+            try:
+                result["link"] = drive_upload(path, emails)
+            except Exception as e:
+                result["error"] = e
+
+        self.status_var.set("Drive'a yükleniyor... (tarayıcıda Google girişi istenebilir)")
+        th = threading.Thread(target=worker, daemon=True)
+        th.start()
+        self._wait_drive(th, result, emails)
+
+    def _wait_drive(self, th, result, emails):
+        if th.is_alive():
+            self.after(300, lambda: self._wait_drive(th, result, emails))
+            return
+        if "error" in result:
+            self.status_var.set("Drive yüklemesi başarısız.")
+            messagebox.showerror("Hata", f"Drive'a yüklenemedi:\n{result['error']}")
+            return
+        link = result.get("link") or ""
+        self.clipboard_clear()
+        self.clipboard_append(link)
+        self.status_var.set("Drive'a yüklendi; bağlantı panoya kopyalandı.")
+        messagebox.showinfo(
+            "Tamam",
+            f"Yüklendi. Bağlantı panoya kopyalandı:\n{link}\n\n"
+            f"Yalnızca şu hesaplar açabilir: {', '.join(emails)}")
 
     def _pick_window(self):
         pick = WindowPicker(self)

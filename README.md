@@ -42,6 +42,14 @@ Sınırlar:
 - Simge durumuna küçültülmüş pencereler listelenmez.
 - Bazı uygulamalar (ör. oyunlar, doğrudan GPU'ya çizen uygulamalar) `PrintWindow` ile boş görüntü verebilir. Bu durumda kayıt otomatik olarak ekran yakalamaya döner; o zaman üstteki pencereler görünür.
 
+## Google Drive'a yükleme (yalnızca seçilen kişiler)
+
+**☁ Drive'a yükle** düğmesi son kaydı kendi Google Drive'ınıza yükler ve bağlantıyı yalnızca girdiğiniz Google hesaplarına açar. Bağlantı herkese açık olmaz.
+
+- İlk kullanımda tarayıcıda Google girişi açılır; izin, yalnızca uygulamanın yüklediği dosyalara erişim verir (`drive.file`).
+- Oturum bilgisi `%LOCALAPPDATA%\EkranSesKaydedici\drive_token.json` dosyasında tutulur. Bu dosyayı kimseyle paylaşmayın.
+- Geliştirici için: Google Cloud'da bir **Masaüstü uygulaması** OAuth istemcisi oluşturup kimliği `GOOGLE_CLIENT_ID` ve `GOOGLE_CLIENT_SECRET` sabitlerine yazın. Boşken düğme yalnızca bilgi mesajı verir.
+
 ## Kaydı paylaşma (Dosya Gezgini)
 
 Son kaydı **📂 Gezgin'de göster** düğmesiyle Dosya Gezgini'nde açabilirsiniz; dosya seçili gelir ve doğrudan e-postaya, sohbete ya da sürücünüze sürükleyebilirsiniz. Bu düğme hiçbir yere yükleme yapmaz; dosya yalnızca bilgisayarınızda kalır.
