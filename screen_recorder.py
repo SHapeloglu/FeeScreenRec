@@ -731,7 +731,7 @@ class Recorder:
 
 # ============================================================ güncelleme
 # Sürüm bilgi dosyası (JSON: {"version", "url", "sha256"}). Boşsa güncelleme denetimi kapalıdır.
-UPDATE_MANIFEST_URL = ""
+UPDATE_MANIFEST_URL = "https://github.com/SHapeloglu/FeeScreenRec/releases/latest/download/latest.json"
 
 
 def parse_version(text):
