@@ -117,5 +117,14 @@
   "title.info": "Info",
   "title.lang": "Language",
   "audio.mic": "Microphone",
-  "track.n": "Track"
+  "track.n": "Track",
+  "tab.record": "Record",
+  "tab.audio": "Audio",
+  "tab.camera": "Camera",
+  "tab.draw": "Draw & mouse",
+  "tab.schedule": "Schedule",
+  "tab.share": "Sharing",
+  "cam.pos": "Position",
+  "cam.size": "Size",
+  "cam.shape": "Shape"
 }

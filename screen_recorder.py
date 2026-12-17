@@ -1573,7 +1573,6 @@ class App(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title(f"Ekran + Ses Kaydedici {APP_VERSION}")
-        self.geometry("600x700")
         self.resizable(False, False)
         self.recorder = None
         self.started_at = None
@@ -1629,111 +1628,132 @@ class App(tk.Tk):
         self.protocol("WM_DELETE_WINDOW", self._on_window_close)
 
     def _build_ui(self):
-        pad = {"padx": 10, "pady": 4}
-        frm = ttk.Frame(self, padding=10)
-        frm.pack(fill="both", expand=True)
+        pad = {"padx": 8, "pady": 4}
+        root = ttk.Frame(self, padding=(12, 10, 12, 10))
+        root.pack(fill="both", expand=True)
 
-        ttk.Label(frm, text=t("lbl.screen", "Ekran:")).grid(row=0, column=0, sticky="w", **pad)
+        # Üst bölüm: süre, durum ve ana kayıt düğmeleri her sekmede görünür.
+        ttk.Label(root, textvariable=self.time_var, font=("Segoe UI", 28, "bold"),
+                  anchor="center").pack(fill="x")
+        ttk.Label(root, textvariable=self.status_var, anchor="center", foreground="#555").pack(fill="x", pady=(0, 8))
+        btns = ttk.Frame(root)
+        btns.pack(pady=(0, 10))
+        self.start_btn = ttk.Button(btns, text=t("btn.start", "● Kaydı Başlat (F9)"), width=22,
+                                    command=self.toggle_record)
+        self.start_btn.pack(side="left", padx=4, ipady=6)
+        self.pause_btn = ttk.Button(btns, text=t("btn.pause", "❚❚ Duraklat (F10)"), width=16,
+                                    command=self.toggle_pause, state="disabled")
+        self.pause_btn.pack(side="left", padx=4)
+        ttk.Button(btns, text=t("btn.edit", "✂ Kırp..."), width=10, command=self._open_trim).pack(side="left", padx=4)
+        ttk.Button(btns, text=t("btn.reveal", "📂 Gezgin'de göster"),
+                   command=self._reveal_last).pack(side="left", padx=4)
+
+        nb = ttk.Notebook(root)
+        nb.pack(fill="both", expand=True)
+
+        def tab(key, default):
+            frame = ttk.Frame(nb, padding=12)
+            nb.add(frame, text=t(key, default))
+            return frame
+
+        # --- Kayıt: ekran, alan, kalite, klasör
+        rec = tab("tab.record", "Kayıt")
+        ttk.Label(rec, text=t("lbl.screen", "Ekran:")).grid(row=0, column=0, sticky="w", **pad)
         names = [f"Ekran {i} ({m['width']}x{m['height']})"
                  for i, m in enumerate(self.monitors, start=1)]
-        self.mon_combo = ttk.Combobox(frm, values=names, state="readonly", width=30)
+        self.mon_combo = ttk.Combobox(rec, values=names, state="readonly", width=30)
         self.mon_combo.current(0)
         self.mon_combo.grid(row=0, column=1, columnspan=2, sticky="w", **pad)
 
-        ttk.Label(frm, text=t("lbl.area", "Alan:")).grid(row=1, column=0, sticky="w", **pad)
-        ttk.Label(frm, textvariable=self.region_var, width=22).grid(row=1, column=1, sticky="w", **pad)
-        region_btns = ttk.Frame(frm)
-        region_btns.grid(row=1, column=2, sticky="w", **pad)
+        ttk.Label(rec, text=t("lbl.area", "Alan:")).grid(row=1, column=0, sticky="w", **pad)
+        ttk.Label(rec, textvariable=self.region_var, width=22).grid(row=1, column=1, sticky="w", **pad)
+        region_btns = ttk.Frame(rec)
+        region_btns.grid(row=2, column=1, columnspan=2, sticky="w", **pad)
         ttk.Button(region_btns, text=t("btn.select_area", "Bölge seç"), command=self._pick_region).pack(side="left")
         ttk.Button(region_btns, text=t("btn.fullscreen", "Tam ekran"), command=self._reset_region).pack(side="left", padx=4)
         ttk.Button(region_btns, text=t("btn.window", "Pencere"), command=self._pick_window).pack(side="left", padx=4)
 
-        ttk.Label(frm, text=t("lbl.fps", "FPS:")).grid(row=2, column=0, sticky="w", **pad)
-        fps_box = ttk.Frame(frm)
-        fps_box.grid(row=2, column=1, sticky="w", **pad)
+        ttk.Label(rec, text=t("lbl.fps", "FPS:")).grid(row=3, column=0, sticky="w", **pad)
+        fps_box = ttk.Frame(rec)
+        fps_box.grid(row=3, column=1, columnspan=2, sticky="w", **pad)
         ttk.Combobox(fps_box, textvariable=self.fps_var, values=["15", "24", "30", "60"],
                      width=6, state="readonly").pack(side="left")
-        ttk.Label(fps_box, text=t("lbl.quality", "Kalite:")).pack(side="left", padx=(8, 2))
+        ttk.Label(fps_box, text=t("lbl.quality", "Kalite:")).pack(side="left", padx=(12, 4))
         ttk.Combobox(fps_box, textvariable=self.quality_var, values=list(QUALITY_PROFILES),
                      width=9, state="readonly").pack(side="left")
-        cam_box = ttk.LabelFrame(frm, text=t("frame.webcam", "Web kamerası"), padding=4)
-        cam_box.grid(row=2, column=2, sticky="w", **pad)
-        ttk.Combobox(cam_box, textvariable=self.cam_var, width=12, state="readonly",
-                     values=["Kapalı", "Kamera 0", "Kamera 1", "Kamera 2"]).grid(
-            row=0, column=0, columnspan=2, sticky="w")
-        for i, (label, var, values) in enumerate([
-                ("Konum", self.cam_pos_var, CAM_POSITIONS),
-                ("Boyut", self.cam_size_var, list(CAM_SIZES)),
-                ("Şekil", self.cam_shape_var, CAM_SHAPES)], start=1):
-            ttk.Label(cam_box, text=label).grid(row=i, column=0, sticky="w", padx=(0, 4))
-            ttk.Combobox(cam_box, textvariable=var, values=values, width=12,
-                         state="readonly").grid(row=i, column=1, sticky="w")
 
-        # Ses kaynakları: açma/kapama, canlı seviye göstergesi, kazanç
-        audio = ttk.LabelFrame(frm, text=t("frame.audio", "Ses (açık/kapalı, seviye, kazanç)"), padding=6)
-        audio.grid(row=3, column=0, columnspan=3, sticky="we", padx=10, pady=6)
-        self.sys_meter = self._audio_row(audio, 0, t("audio.sys", "Sistem sesi (hoparlör)"), self.sys_var,
+        ttk.Label(rec, text=t("lbl.folder", "Klasör:")).grid(row=4, column=0, sticky="w", **pad)
+        ttk.Entry(rec, textvariable=self.out_dir, width=30).grid(row=4, column=1, sticky="w", **pad)
+        ttk.Button(rec, text=t("btn.browse", "Seç..."), command=self._pick_dir).grid(row=4, column=2, sticky="w", **pad)
+
+        # --- Ses: kaynak açma/kapama, canlı seviye, kazanç
+        aud = tab("tab.audio", "Ses")
+        self.sys_meter = self._audio_row(aud, 0, t("audio.sys", "Sistem sesi (hoparlör)"), self.sys_var,
                                          self.sys_gain, self.sys_pct)
-        self.mic_meter = self._audio_row(audio, 1, t("audio.mic", "Mikrofon"), self.mic_var,
+        self.mic_meter = self._audio_row(aud, 1, t("audio.mic", "Mikrofon"), self.mic_var,
                                          self.mic_gain, self.mic_pct)
+        ttk.Checkbutton(aud, text=t("chk.mix", "Karışık ses izi"), variable=self.mix_var).grid(
+            row=2, column=0, columnspan=4, sticky="w", padx=4, pady=(12, 0))
 
-        ttk.Label(frm, text=t("lbl.folder", "Klasör:")).grid(row=4, column=0, sticky="w", **pad)
-        ttk.Entry(frm, textvariable=self.out_dir, width=30).grid(row=4, column=1, sticky="w", **pad)
-        ttk.Button(frm, text=t("btn.browse", "Seç..."), command=self._pick_dir).grid(row=4, column=2, sticky="w", **pad)
+        # --- Kamera: web kamerası ve görünüm
+        cam = tab("tab.camera", "Kamera")
+        ttk.Label(cam, text=t("frame.webcam", "Web kamerası")).grid(row=0, column=0, sticky="w", **pad)
+        ttk.Combobox(cam, textvariable=self.cam_var, width=14, state="readonly",
+                     values=["Kapalı", "Kamera 0", "Kamera 1", "Kamera 2"]).grid(row=0, column=1, sticky="w", **pad)
+        for i, (label, var, values) in enumerate([
+                (t("cam.pos", "Konum"), self.cam_pos_var, CAM_POSITIONS),
+                (t("cam.size", "Boyut"), self.cam_size_var, list(CAM_SIZES)),
+                (t("cam.shape", "Şekil"), self.cam_shape_var, CAM_SHAPES)], start=1):
+            ttk.Label(cam, text=label).grid(row=i, column=0, sticky="w", **pad)
+            ttk.Combobox(cam, textvariable=var, values=values, width=14,
+                         state="readonly").grid(row=i, column=1, sticky="w", **pad)
 
-        sched = ttk.Frame(frm)
-        sched.grid(row=5, column=0, columnspan=3, sticky="w", **pad)
-        ttk.Label(sched, text=t("lbl.sched_start", "Zamanlı başlangıç (SS:DD):")).pack(side="left")
-        ttk.Entry(sched, textvariable=self.sched_start_var, width=7).pack(side="left", padx=4)
-        ttk.Label(sched, text=t("lbl.duration", "Süre (dk):")).pack(side="left")
-        ttk.Entry(sched, textvariable=self.sched_min_var, width=5).pack(side="left", padx=4)
-        ttk.Button(sched, text=t("btn.schedule", "Zamanla"), command=self._arm_schedule).pack(side="left", padx=4)
-        ttk.Button(sched, text=t("btn.cancel_schedule", "Zamanlamayı iptal"), command=self._cancel_schedule).pack(side="left")
+        # --- Çizim ve fare
+        drw = tab("tab.draw", "Çizim ve fare")
+        ttk.Button(drw, text=t("btn.draw", "🖍 Çiz (Ctrl+Alt+D)"), width=22,
+                   command=self.toggle_draw).grid(row=0, column=0, columnspan=2, sticky="w", **pad)
+        ttk.Label(drw, text=t("lbl.color", "Renk:")).grid(row=1, column=0, sticky="w", **pad)
+        ttk.Combobox(drw, textvariable=self.color_var, values=list(DRAW_COLORS), state="readonly",
+                     width=12).grid(row=1, column=1, sticky="w", **pad)
+        ttk.Label(drw, text=t("lbl.text_size", "Metin:")).grid(row=2, column=0, sticky="w", **pad)
+        ttk.Combobox(drw, textvariable=self.text_size_var, values=list(TEXT_SIZES), state="readonly",
+                     width=12).grid(row=2, column=1, sticky="w", **pad)
+        ttk.Label(drw, text=t("lbl.line", "Çizgi:")).grid(row=3, column=0, sticky="w", **pad)
+        ttk.Combobox(drw, textvariable=self.stroke_var, values=list(STROKE_WIDTHS), state="readonly",
+                     width=12).grid(row=3, column=1, sticky="w", **pad)
+        ttk.Checkbutton(drw, text=t("chk.click", "Tıklama halkası"),
+                        variable=self.click_var).grid(row=4, column=0, columnspan=2, sticky="w", padx=4, pady=(12, 2))
+        ttk.Checkbutton(drw, text=t("chk.cursor", "İmleç"),
+                        variable=self.cursor_var).grid(row=5, column=0, columnspan=2, sticky="w", padx=4, pady=2)
+        ttk.Checkbutton(drw, text=t("chk.keys", "Kısayol tuşları"),
+                        variable=self.key_var).grid(row=6, column=0, columnspan=2, sticky="w", padx=4, pady=2)
 
-        ttk.Label(frm, textvariable=self.time_var, font=("Segoe UI", 22, "bold")).grid(
-            row=5, column=0, columnspan=3, pady=(10, 4))
-        ttk.Label(frm, textvariable=self.status_var).grid(row=6, column=0, columnspan=3)
+        # --- Zamanlama
+        sch = tab("tab.schedule", "Zamanlama")
+        ttk.Label(sch, text=t("lbl.sched_start", "Zamanlı başlangıç (SS:DD):")).grid(row=0, column=0, sticky="w", **pad)
+        ttk.Entry(sch, textvariable=self.sched_start_var, width=8).grid(row=0, column=1, sticky="w", **pad)
+        ttk.Label(sch, text=t("lbl.duration", "Süre (dk):")).grid(row=1, column=0, sticky="w", **pad)
+        ttk.Entry(sch, textvariable=self.sched_min_var, width=8).grid(row=1, column=1, sticky="w", **pad)
+        sch_btns = ttk.Frame(sch)
+        sch_btns.grid(row=2, column=0, columnspan=2, sticky="w", **pad)
+        ttk.Button(sch_btns, text=t("btn.schedule", "Zamanla"), command=self._arm_schedule).pack(side="left")
+        ttk.Button(sch_btns, text=t("btn.cancel_schedule", "Zamanlamayı iptal"),
+                   command=self._cancel_schedule).pack(side="left", padx=4)
 
-        btns = ttk.Frame(frm)
-        btns.grid(row=7, column=0, columnspan=3, pady=10)
-        self.start_btn = ttk.Button(btns, text=t("btn.start", "● Kaydı Başlat (F9)"), width=20, command=self.toggle_record)
-        self.start_btn.pack(side="left", padx=4)
-        self.pause_btn = ttk.Button(btns, text=t("btn.pause", "❚❚ Duraklat (F10)"), width=18,
-                                    command=self.toggle_pause, state="disabled")
-        self.pause_btn.pack(side="left", padx=4)
-        ttk.Button(btns, text=t("btn.edit", "✂ Kırp..."), width=12, command=self._open_trim).pack(side="left", padx=4)
-        ttk.Button(btns, text=t("btn.reveal", "📂 Gezgin'de göster"), command=self._reveal_last).pack(side="left", padx=4)
-        drive_row = ttk.Frame(frm)
-        drive_row.grid(row=10, column=0, columnspan=3, pady=(0, 8))
-        ttk.Button(drive_row, text=t("btn.drive", "☁ Drive'a yükle (seçilen kişiler)"),
-                   command=self._upload_drive).pack(side="left", padx=4)
-        ttk.Label(drive_row, text=t("lbl.language", "Dil:")).pack(side="left", padx=(12, 2))
+        # --- Paylaşım
+        shr = tab("tab.share", "Paylaşım")
+        ttk.Button(shr, text=t("btn.drive", "☁ Drive'a yükle (seçilen kişiler)"),
+                   command=self._upload_drive).grid(row=0, column=0, sticky="w", **pad)
+
+        # Alt satır: dil seçimi
+        foot = ttk.Frame(root)
+        foot.pack(fill="x", pady=(8, 0))
         self.lang_var = tk.StringVar(value=SUPPORTED_LANGS[get_language()])
-        lang_combo = ttk.Combobox(drive_row, textvariable=self.lang_var, values=list(SUPPORTED_LANGS.values()),
+        lang_combo = ttk.Combobox(foot, textvariable=self.lang_var, values=list(SUPPORTED_LANGS.values()),
                                   state="readonly", width=9)
-        lang_combo.pack(side="left")
+        lang_combo.pack(side="right")
         lang_combo.bind("<<ComboboxSelected>>", self._on_language_change)
-
-        draw_row = ttk.Frame(frm)
-        draw_row.grid(row=8, column=0, columnspan=3, pady=(0, 8))
-        ttk.Button(draw_row, text=t("btn.draw", "🖍 Çiz (Ctrl+Alt+D)"), width=18, command=self.toggle_draw).pack(side="left", padx=4)
-        ttk.Label(draw_row, text=t("lbl.color", "Renk:")).pack(side="left")
-        ttk.Combobox(draw_row, textvariable=self.color_var, values=list(DRAW_COLORS), state="readonly",
-                     width=9).pack(side="left", padx=4)
-        ttk.Label(draw_row, text=t("lbl.text_size", "Metin:")).pack(side="left")
-        ttk.Combobox(draw_row, textvariable=self.text_size_var, values=list(TEXT_SIZES), state="readonly",
-                     width=8).pack(side="left", padx=4)
-        ttk.Label(draw_row, text=t("lbl.line", "Çizgi:")).pack(side="left")
-        ttk.Combobox(draw_row, textvariable=self.stroke_var, values=list(STROKE_WIDTHS), state="readonly",
-                     width=8).pack(side="left", padx=4)
-
-        mouse_row = ttk.Frame(frm)
-        mouse_row.grid(row=9, column=0, columnspan=3, pady=(0, 8))
-        ttk.Checkbutton(mouse_row, text=t("chk.click", "Tıklama halkası"),
-                        variable=self.click_var).pack(side="left", padx=6)
-        ttk.Checkbutton(mouse_row, text=t("chk.cursor", "İmleç"), variable=self.cursor_var).pack(side="left", padx=6)
-        ttk.Checkbutton(mouse_row, text=t("chk.keys", "Kısayol tuşları"), variable=self.key_var).pack(side="left", padx=6)
-        ttk.Checkbutton(mouse_row, text=t("chk.mix", "Karışık ses izi"), variable=self.mix_var).pack(side="left", padx=6)
+        ttk.Label(foot, text=t("lbl.language", "Dil:")).pack(side="right", padx=(0, 4))
 
     def _audio_row(self, parent, row, text, enabled_var, gain_var, pct_var):
         """Bir ses kaynağı için: [onay kutusu] [seviye çubuğu] [kazanç kaydırıcı] [%]."""
