@@ -31,6 +31,20 @@ python screen_recorder.py
 - **F10**: Duraklatır / devam ettirir. Duraklatılan süre kayda girmez.
 - **Bölge seç**: Seçilen monitörün üstünde fareyle bir alan çizersiniz; sadece o alan kaydedilir. **Tam ekran** ile geri dönebilirsiniz. Kaydı Esc ile iptal edebilirsiniz.
 
+## Kalite ve dosya boyutu
+
+Ana penceredeki **Kalite** listesinden bir profil seçin:
+
+- **Yüksek:** En iyi görüntü, en büyük dosya. Ses 256 kbps.
+- **Standart (varsayılan):** Dengeli. Ses 192 kbps.
+- **Küçük:** Daha küçük dosya; metin ve arayüz genelde okunur kalır. Ses 128 kbps.
+
+**Karışık ses izi** kutusunu kapatırsanız, ilk ses izi (tüm seslerin karışımı) kaydedilmez; yalnızca sistem ve mikrofon izleri kalır. Bu, ses boyutunu yaklaşık üçte bir azaltır.
+
+Kırpma penceresindeki **Küçük boyut** kutusu, düzenlenmiş kaydı küçük profille yeniden kodlar.
+
+Not: Boyut farkı içeriğe bağlıdır. Sabit bir test kaynağında Küçük, Standart'a göre yaklaşık %39 daha küçük çıktı.
+
 ## Pencere yakalama
 
 **Pencere** düğmesiyle açık bir uygulama penceresini seçebilirsiniz; kayıt yalnızca o pencerenin alanını alır. Liste **Yenile** ile güncellenir; kendi uygulamanın penceresi listede görünmez.

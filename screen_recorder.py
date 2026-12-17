@@ -45,13 +45,29 @@ except ImportError:  # GUI yine açılsın, kayıt başlarken hata gösterelim
 CREATE_NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 SAMPLE_BYTES = 2  # paInt16
 
-# Video kodlayıcılar, öncelik sırasıyla (son eleman her zaman çalışan CPU yedeğidir)
+# Kalite profilleri: CPU (CRF) ve donanım (CQ/QP) kalite değeri, ses bit hızı.
+# Düşük CRF = daha kaliteli ve daha büyük dosya.
+QUALITY_PROFILES = {
+    "Yüksek": {"cpu": 18, "hw": 20, "audio": "256k"},
+    "Standart": {"cpu": 22, "hw": 23, "audio": "192k"},
+    "Küçük": {"cpu": 27, "hw": 28, "audio": "128k"},
+}
+DEFAULT_QUALITY = "Standart"
+
+# Video kodlayıcılar, öncelik sırasıyla (son eleman her zaman çalışan CPU yedeğidir).
+# {hw} ve {cpu} değerleri seçilen kalite profilinden doldurulur.
 ENCODERS = [
-    ("h264_nvenc", ["-preset", "p4", "-cq", "23", "-b:v", "0"]),          # NVIDIA
-    ("h264_amf", ["-quality", "speed", "-rc", "cqp", "-qp_i", "23", "-qp_p", "23"]),  # AMD
-    ("h264_qsv", ["-preset", "veryfast", "-global_quality", "23"]),       # Intel
-    ("libx264", ["-preset", "veryfast", "-crf", "22"]),                   # CPU
+    ("h264_nvenc", ["-preset", "p4", "-cq", "{hw}", "-b:v", "0"]),          # NVIDIA
+    ("h264_amf", ["-quality", "speed", "-rc", "cqp", "-qp_i", "{hw}", "-qp_p", "{hw}"]),  # AMD
+    ("h264_qsv", ["-preset", "veryfast", "-global_quality", "{hw}"]),       # Intel
+    ("libx264", ["-preset", "veryfast", "-crf", "{cpu}"]),                  # CPU
 ]
+
+
+def fill_quality(opts, quality):
+    """Kodlayıcı seçeneklerindeki {hw}/{cpu} şablonlarını profil değerleriyle doldurur."""
+    prof = QUALITY_PROFILES.get(quality, QUALITY_PROFILES[DEFAULT_QUALITY])
+    return [str(o).replace("{hw}", str(prof["hw"])).replace("{cpu}", str(prof["cpu"])) for o in opts]
 
 # Windows genel kısayol sabitleri
 WM_HOTKEY = 0x0312
@@ -115,10 +131,11 @@ def ffmpeg_exe():
     return imageio_ffmpeg.get_ffmpeg_exe()
 
 
-def pick_encoder(width, height):
+def pick_encoder(width, height, quality=DEFAULT_QUALITY):
     """Donanım kodlayıcıyı kısa bir test kaydıyla dener; çalışmazsa CPU (libx264) seçilir."""
     ff = ffmpeg_exe()
     for name, opts in ENCODERS[:-1]:
+        opts = fill_quality(opts, quality)
         test = subprocess.run(
             [ff, "-hide_banner", "-loglevel", "error", "-f", "lavfi",
              "-i", f"testsrc=size={width}x{height}:rate=30", "-frames:v", "10",
@@ -126,7 +143,8 @@ def pick_encoder(width, height):
             capture_output=True, creationflags=CREATE_NO_WINDOW)
         if test.returncode == 0:
             return name, opts
-    return ENCODERS[-1]
+    name, opts = ENCODERS[-1]
+    return name, fill_quality(opts, quality)
 
 
 CAM_POSITIONS = ["Sağ alt", "Sağ üst", "Sol alt", "Sol üst"]
@@ -371,7 +389,8 @@ class Recorder:
     def __init__(self, monitor_index, fps, use_system, use_mic, out_path, region=None, window_hwnd=None,
                  cam_index=None,
                  cam_pos="Sağ alt", cam_size="Orta", cam_shape="Dikdörtgen",
-                 highlight_clicks=True, show_cursor=True, highlight_keys=True):
+                 highlight_clicks=True, show_cursor=True, highlight_keys=True,
+                 quality=DEFAULT_QUALITY, mixed_track=True):
         self.monitor_index = monitor_index
         self.fps = fps
         self.use_system = use_system
@@ -396,6 +415,9 @@ class Recorder:
         self.keys = []  # [(kayıt_zamanı, img, alpha, ad)] gösterilecek kısayollar
         self.key_thread = None
         self.encoder = None
+        self.quality = quality if quality in QUALITY_PROFILES else DEFAULT_QUALITY
+        self.audio_bitrate = QUALITY_PROFILES[self.quality]["audio"]
+        self.mixed_track = mixed_track  # True: ilk iz karışımdır; False: yalnızca kaynak izleri
         self.gains = {}  # {"system": 1.0, "mic": 1.0}, durdurulurken uygulanır
 
         self.tmpdir = tempfile.mkdtemp(prefix="screenrec_")
@@ -512,7 +534,7 @@ class Recorder:
             self.cam_thread = threading.Thread(target=self._cam_loop, daemon=True)
             self.cam_thread.start()
 
-        self.encoder, opts = pick_encoder(self.width, self.height)
+        self.encoder, opts = pick_encoder(self.width, self.height, self.quality)
         self.ff = subprocess.Popen(
             [ffmpeg_exe(), "-y", "-loglevel", "error",
              "-f", "rawvideo", "-pix_fmt", "bgr24",
@@ -706,9 +728,13 @@ class Recorder:
             parts.append(f"[{i + 1}:a]aformat=sample_fmts=fltp:channel_layouts=stereo,"
                          f"aresample=48000{vol}[a{i}]")
 
-        if n == 1:
-            maps = ["-map", "0:v:0", "-map", "[a0]"]
-            titles = [TRACK_LABELS.get(self.tracks[0].name, self.tracks[0].name)]
+        if n == 1 or not self.mixed_track:
+            # karışım izi yok: her kaynak kendi izinde (ses boyutu daha küçük)
+            maps = ["-map", "0:v:0"]
+            titles = []
+            for i, track in enumerate(self.tracks):
+                maps += ["-map", f"[a{i}]"]
+                titles.append(TRACK_LABELS.get(track.name, track.name))
         else:
             # 1. iz: tüm kaynakların karışımı (çoğu oynatıcı bunu çalar)
             # 2.. iz: her kaynağın kendi izi (sonradan ayrı ayrı düzenlemek için)
@@ -724,7 +750,7 @@ class Recorder:
         cmd += ["-filter_complex", ";".join(parts)] + maps
         for k, title in enumerate(titles):
             cmd += [f"-metadata:s:a:{k}", f"title={title}"]
-        cmd += ["-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+        cmd += ["-c:v", "copy", "-c:a", "aac", "-b:a", self.audio_bitrate,
                 "-movflags", "+faststart", self.out_path]
         subprocess.run(cmd, check=True, creationflags=CREATE_NO_WINDOW)
 
@@ -896,7 +922,7 @@ def media_info(path):
 TRACK_TITLES_3 = ["Karışık", "Sistem", "Mikrofon"]  # kayıtta üretilen üç ses izinin adları
 
 
-def build_edit(segments, dst):
+def build_edit(segments, dst, quality=DEFAULT_QUALITY):
     """segments: [(kaynak, başlangıç, bitiş), ...] sırayla birleştirilip yeniden kodlanır.
 
     Tüm ses izleri korunur (kaynaklar arasında en az ses izi sayısı kadar). Çıktı, ilk parçanın
@@ -935,8 +961,9 @@ def build_edit(segments, dst):
     cmd += ["-filter_complex", ";".join(parts)] + maps
     for t in range(n_audio):
         cmd += [f"-metadata:s:a:{t}", f"title={titles[t]}"]
-    cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", dst]
+    prof = QUALITY_PROFILES.get(quality, QUALITY_PROFILES[DEFAULT_QUALITY])
+    cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(prof["cpu"]), "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", prof["audio"], "-movflags", "+faststart", dst]
     subprocess.run(cmd, check=True, creationflags=CREATE_NO_WINDOW)
 
 
@@ -990,6 +1017,8 @@ class TrimWindow(tk.Toplevel):
 
         btns = ttk.Frame(frm)
         btns.grid(row=7, column=0, columnspan=3, pady=8)
+        self.small_var = tk.BooleanVar(value=False)  # küçük boyutta kaydet (yeniden kodlar)
+        ttk.Checkbutton(btns, text="Küçük boyut", variable=self.small_var).pack(side="left", padx=4)
         ttk.Button(btns, text="Kaydet (birleştir)", command=self._save).pack(side="left", padx=4)
         ttk.Button(btns, text="Kapat", command=self.destroy).pack(side="left", padx=4)
 
@@ -1080,7 +1109,8 @@ class TrimWindow(tk.Toplevel):
         self.config(cursor="watch")
         self.update()
         try:
-            build_edit(list(self.segments), dst)
+            build_edit(list(self.segments), dst,
+                       quality="Küçük" if self.small_var.get() else DEFAULT_QUALITY)
             messagebox.showinfo("Tamam", f"Düzenlenmiş kayıt kaydedildi:\n{dst}", parent=self)
         except Exception as e:
             messagebox.showerror("Hata", f"Düzenleme başarısız:\n{e}", parent=self)
@@ -1502,6 +1532,8 @@ class App(tk.Tk):
         self.click_var = tk.BooleanVar(value=True)  # tıklamaları vurgula
         self.cursor_var = tk.BooleanVar(value=True)  # imleci göster
         self.key_var = tk.BooleanVar(value=True)  # kısayol tuşlarını göster
+        self.quality_var = tk.StringVar(value=DEFAULT_QUALITY)  # kayıt kalitesi profili
+        self.mix_var = tk.BooleanVar(value=True)  # ilk ses izi olarak karışım eklensin mi
 
         with mss.MSS() as sct:
             self.monitors = list(sct.monitors[1:])
@@ -1554,8 +1586,13 @@ class App(tk.Tk):
         ttk.Button(region_btns, text="Pencere", command=self._pick_window).pack(side="left", padx=4)
 
         ttk.Label(frm, text="FPS:").grid(row=2, column=0, sticky="w", **pad)
-        ttk.Combobox(frm, textvariable=self.fps_var, values=["15", "24", "30", "60"],
-                     width=6, state="readonly").grid(row=2, column=1, sticky="w", **pad)
+        fps_box = ttk.Frame(frm)
+        fps_box.grid(row=2, column=1, sticky="w", **pad)
+        ttk.Combobox(fps_box, textvariable=self.fps_var, values=["15", "24", "30", "60"],
+                     width=6, state="readonly").pack(side="left")
+        ttk.Label(fps_box, text="Kalite:").pack(side="left", padx=(8, 2))
+        ttk.Combobox(fps_box, textvariable=self.quality_var, values=list(QUALITY_PROFILES),
+                     width=9, state="readonly").pack(side="left")
         cam_box = ttk.LabelFrame(frm, text="Web kamerası", padding=4)
         cam_box.grid(row=2, column=2, sticky="w", **pad)
         ttk.Combobox(cam_box, textvariable=self.cam_var, width=12, state="readonly",
@@ -1627,6 +1664,7 @@ class App(tk.Tk):
                         variable=self.click_var).pack(side="left", padx=6)
         ttk.Checkbutton(mouse_row, text="İmleç", variable=self.cursor_var).pack(side="left", padx=6)
         ttk.Checkbutton(mouse_row, text="Kısayol tuşları", variable=self.key_var).pack(side="left", padx=6)
+        ttk.Checkbutton(mouse_row, text="Karışık ses izi", variable=self.mix_var).pack(side="left", padx=6)
 
     def _audio_row(self, parent, row, text, enabled_var, gain_var, pct_var):
         """Bir ses kaynağı için: [onay kutusu] [seviye çubuğu] [kazanç kaydırıcı] [%]."""
@@ -1802,7 +1840,9 @@ class App(tk.Tk):
                 cam_shape=self.cam_shape_var.get(),
                 highlight_clicks=self.click_var.get(),
                 show_cursor=self.cursor_var.get(),
-                highlight_keys=self.key_var.get())
+                highlight_keys=self.key_var.get(),
+                quality=self.quality_var.get(),
+                mixed_track=self.mix_var.get())
             self.recorder.start()
         except Exception as e:
             self.recorder = None
