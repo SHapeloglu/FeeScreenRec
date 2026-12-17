@@ -1,0 +1,13 @@
+# Derleme ve geçici çıktılar (kaynak depoya girmez)
+dist/
+build/
+spec/
+__pycache__/
+*.pyc
+venv/
+.venv/
+*.mp4
+*.wav
+*.spec
+*.log
+kayit_*.mp4

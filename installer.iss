@@ -1,0 +1,45 @@
+﻿; Ekran + Ses Kaydedici - Inno Setup kurulum betiği
+; Derleme: build.ps1 çalıştırılır (APP_VERSION değerini screen_recorder.py'den okur).
+
+#define AppName "Ekran + Ses Kaydedici"
+#ifndef AppVersion
+  #define AppVersion "1.0.0"
+#endif
+
+[Setup]
+AppId={{B7E2C1A4-5D3F-4E8A-9C21-7F0A1D2B3C4E}
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppVerName={#AppName} {#AppVersion}
+DefaultDirName={autopf}\EkranSesKaydedici
+DefaultGroupName={#AppName}
+DisableProgramGroupPage=yes
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
+ArchitecturesInstallIn64BitMode=x64compatible
+OutputDir=dist
+OutputBaseFilename=EkranSesKaydedici-Setup-{#AppVersion}
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+UninstallDisplayIcon={app}\screen_recorder.exe
+UninstallDisplayName={#AppName}
+VersionInfoVersion={#AppVersion}
+
+[Languages]
+Name: "turkish"; MessagesFile: "compiler:Languages\Turkish.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "Masaüstü simgesi oluştur"; GroupDescription: "Ek simgeler:"; Flags: unchecked
+
+[Files]
+Source: "dist\screen_recorder.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "README.md"; DestDir: "{app}"; Flags: ignoreversion
+
+[Icons]
+Name: "{group}\{#AppName}"; Filename: "{app}\screen_recorder.exe"
+Name: "{group}\{cm:UninstallProgram,{#AppName}}"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\screen_recorder.exe"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\screen_recorder.exe"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent

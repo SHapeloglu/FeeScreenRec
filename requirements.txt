@@ -1,0 +1,7 @@
+mss
+numpy
+imageio-ffmpeg
+pyaudiowpatch
+pystray
+pillow
+opencv-python-headless
