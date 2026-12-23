@@ -80,6 +80,7 @@ HOTKEY_START_STOP = 1
 HOTKEY_PAUSE = 2
 HOTKEY_DRAW = 3
 HOTKEY_CLEAR = 4
+HOTKEY_SHOT = 5
 MOD_CONTROL = 0x0002
 MOD_ALT = 0x0001
 VK_D = 0x44
@@ -87,11 +88,13 @@ VK_X = 0x58
 MOD_SHIFT = 0x0004
 HOTKEY_MOD_BITS = {"Alt": MOD_ALT, "Ctrl": MOD_CONTROL, "Shift": MOD_SHIFT}
 # Genel kısayollar: kullanıcı değiştirebilir; ayar veritabanında (settings) saklanır.
-HOTKEY_IDS = {"start": HOTKEY_START_STOP, "pause": HOTKEY_PAUSE, "draw": HOTKEY_DRAW, "clear": HOTKEY_CLEAR}
+HOTKEY_IDS = {"start": HOTKEY_START_STOP, "pause": HOTKEY_PAUSE, "draw": HOTKEY_DRAW, "clear": HOTKEY_CLEAR,
+              "shot": HOTKEY_SHOT}
 HOTKEY_LABELS = {"start": "Başlat / Durdur", "pause": "Duraklat / Devam",
-                 "draw": "Çizim modu", "clear": "Tüm çizimleri sil"}
+                 "draw": "Çizim modu", "clear": "Tüm çizimleri sil", "shot": "Ekran görüntüsü"}
 DEFAULT_HOTKEYS = {"start": {"mods": [], "key": "F9"}, "pause": {"mods": [], "key": "F10"},
-                   "draw": {"mods": ["Ctrl", "Alt"], "key": "D"}, "clear": {"mods": ["Ctrl", "Alt"], "key": "X"}}
+                   "draw": {"mods": ["Ctrl", "Alt"], "key": "D"}, "clear": {"mods": ["Ctrl", "Alt"], "key": "X"},
+                   "shot": {"mods": ["Ctrl", "Alt"], "key": "S"}}
 
 
 def get_setting(key, default=None):
@@ -156,7 +159,7 @@ DRAW_COLORS = {
     "Beyaz": ("#ffffff", (255, 255, 255)),
 }
 DEFAULT_COLOR = "Kırmızı"
-APP_VERSION = "1.5.0"  # kurulum dosyası adı ve pencere başlığı bu değeri kullanır
+APP_VERSION = "1.6.0"  # kurulum dosyası adı ve pencere başlığı bu değeri kullanır
 STROKE_WIDTHS = {"İnce": 2, "Orta": 4, "Kalın": 8}  # çizgi kalınlıkları (piksel)
 DEFAULT_STROKE = "Orta"
 
@@ -193,20 +196,36 @@ def ffmpeg_exe():
     return imageio_ffmpeg.get_ffmpeg_exe()
 
 
+_ENCODER_CACHE = {}  # (genişlik, yükseklik, kalite) -> (kodlayıcı, seçenekler)
+_ENCODER_LOCK = threading.Lock()
+
+
 def pick_encoder(width, height, quality=DEFAULT_QUALITY):
-    """Donanım kodlayıcıyı kısa bir test kaydıyla dener; çalışmazsa CPU (libx264) seçilir."""
-    ff = ffmpeg_exe()
-    for name, opts in ENCODERS[:-1]:
-        opts = fill_quality(opts, quality)
-        test = subprocess.run(
-            [ff, "-hide_banner", "-loglevel", "error", "-f", "lavfi",
-             "-i", f"testsrc=size={width}x{height}:rate=30", "-frames:v", "10",
-             "-c:v", name] + opts + ["-pix_fmt", "yuv420p", "-f", "null", "-"],
-            capture_output=True, creationflags=CREATE_NO_WINDOW)
-        if test.returncode == 0:
-            return name, opts
-    name, opts = ENCODERS[-1]
-    return name, fill_quality(opts, quality)
+    """Donanım kodlayıcıyı kısa bir test kaydıyla dener; çalışmazsa CPU (libx264) seçilir.
+
+    Sonuç önbelleğe alınır: aynı boyut ve kalitede sonraki kayıtlar beklemeden başlar.
+    """
+    key = (width, height, quality)
+    with _ENCODER_LOCK:
+        if key in _ENCODER_CACHE:
+            return _ENCODER_CACHE[key]
+        ff = ffmpeg_exe()
+        result = None
+        for name, opts in ENCODERS[:-1]:
+            opts = fill_quality(opts, quality)
+            test = subprocess.run(
+                [ff, "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+                 "-i", f"testsrc=size={width}x{height}:rate=30", "-frames:v", "10",
+                 "-c:v", name] + opts + ["-pix_fmt", "yuv420p", "-f", "null", "-"],
+                capture_output=True, creationflags=CREATE_NO_WINDOW)
+            if test.returncode == 0:
+                result = (name, opts)
+                break
+        if result is None:
+            name, opts = ENCODERS[-1]
+            result = (name, fill_quality(opts, quality))
+        _ENCODER_CACHE[key] = result
+        return result
 
 
 CAM_POSITIONS = ["Sağ alt", "Sağ üst", "Sol alt", "Sol üst"]
@@ -882,6 +901,7 @@ def t(key, default):
 # ============================================================ tema (clam)
 # Windows'un yerel ttk teması düğme ve sekme renklerini yok sayar; clam tema renklerin tamamını
 # uygulamaya izin verir. Koyu palet: koyu gri zemin, kayıt düğmesi kırmızı vurgu.
+PAUSE_COLOR = "#f5a524"  # duraklatılmış kayıtta sayaç rengi
 THEME = {"bg": "#1e1f22", "panel": "#2b2d31", "field": "#313338", "border": "#3a3d43",
          "fg": "#e6e6e6", "muted": "#9aa0a6", "accent": "#e5484d", "accent_hi": "#f2676b",
          "accent_off": "#6b2a2d", "meter": "#3ba55d", "hover": "#3a3d43", "disabled": "#6b7077"}
@@ -1098,6 +1118,71 @@ def media_info(path):
     return duration, width & ~1, height & ~1, audio
 
 
+
+def exclude_from_capture(widget, no_activate=False):
+    """Pencereyi ekran yakalamasından dışlar (kayda girmez). no_activate: tıklanınca odak almaz."""
+    if sys.platform != "win32":
+        return False
+    u32 = ctypes.WinDLL("user32")
+    u32.GetAncestor.restype = ctypes.c_void_p
+    u32.GetAncestor.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+    u32.SetWindowDisplayAffinity.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+    u32.SetWindowDisplayAffinity.restype = ctypes.c_int
+    hwnd = u32.GetAncestor(widget.winfo_id(), 2)  # GA_ROOT
+    if no_activate:
+        u32.GetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        u32.SetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_long]
+        style = u32.GetWindowLongW(hwnd, -20)  # GWL_EXSTYLE
+        u32.SetWindowLongW(hwnd, -20, style | 0x08000000)  # WS_EX_NOACTIVATE
+    return bool(u32.SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE))
+
+
+def copy_image_to_clipboard(img):
+    """PIL görüntüsünü Windows panosuna (CF_DIB) kopyalar. Başarılıysa True."""
+    if sys.platform != "win32":
+        return False
+    import io
+    buf = io.BytesIO()
+    img.convert("RGB").save(buf, "BMP")
+    data = buf.getvalue()[14:]  # BMP dosya başlığı atılır; kalan DIB'dir
+    k32 = ctypes.WinDLL("kernel32")
+    u32 = ctypes.WinDLL("user32")
+    k32.GlobalAlloc.restype = ctypes.c_void_p
+    k32.GlobalAlloc.argtypes = [ctypes.c_uint, ctypes.c_size_t]
+    k32.GlobalLock.restype = ctypes.c_void_p
+    k32.GlobalLock.argtypes = [ctypes.c_void_p]
+    k32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+    k32.GlobalFree.argtypes = [ctypes.c_void_p]
+    u32.OpenClipboard.argtypes = [ctypes.c_void_p]
+    u32.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
+    u32.SetClipboardData.restype = ctypes.c_void_p
+    h = k32.GlobalAlloc(0x0002, len(data))  # GMEM_MOVEABLE
+    if not h:
+        return False
+    p = k32.GlobalLock(h)
+    ctypes.memmove(p, data, len(data))
+    k32.GlobalUnlock(h)
+    if not u32.OpenClipboard(None):
+        k32.GlobalFree(h)
+        return False
+    try:
+        u32.EmptyClipboard()
+        if not u32.SetClipboardData(8, h):  # CF_DIB; başarılıysa bellek panoya geçer
+            k32.GlobalFree(h)
+            return False
+    finally:
+        u32.CloseClipboard()
+    return True
+
+
+def export_gif(src, dst, fps=12, width=800):
+    """MP4'ü paylaşmaya uygun GIF'e çevirir (en fazla `width` px genişlik, kendi renk paleti)."""
+    vf = (f"fps={fps},scale='min({width},iw)':-2:flags=lanczos,split[a][b];"
+          "[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4")
+    subprocess.run([ffmpeg_exe(), "-y", "-loglevel", "error", "-i", src, "-vf", vf, "-an", dst],
+                   check=True, creationflags=CREATE_NO_WINDOW)
+
+
 TRACK_TITLES_3 = ["Karışık", "Sistem", "Mikrofon"]  # kayıtta üretilen üç ses izinin adları
 
 
@@ -1127,19 +1212,19 @@ def build_edit(segments, dst, quality=DEFAULT_QUALITY):
         parts.append(f"[{i}:v]trim=start={s:.3f}:end={e:.3f},setpts=PTS-STARTPTS,fps=30,"
                      f"scale={W}:{H}:force_original_aspect_ratio=decrease,"
                      f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1[v{k}]")
-        for t in range(n_audio):
-            parts.append(f"[{i}:a:{t}]atrim=start={s:.3f}:end={e:.3f},asetpts=PTS-STARTPTS,"
-                         f"aformat=sample_fmts=fltp:channel_layouts=stereo:sample_rates=48000[a{k}_{t}]")
+        for ai in range(n_audio):  # 'ai': çeviri fonksiyonu t() gölgelenmesin
+            parts.append(f"[{i}:a:{ai}]atrim=start={s:.3f}:end={e:.3f},asetpts=PTS-STARTPTS,"
+                         f"aformat=sample_fmts=fltp:channel_layouts=stereo:sample_rates=48000[a{k}_{ai}]")
     parts.append("".join(f"[v{k}]" for k in range(N)) + f"concat=n={N}:v=1:a=0[vout]")
     maps = ["-map", "[vout]"]
-    for t in range(n_audio):
-        parts.append("".join(f"[a{k}_{t}]" for k in range(N)) + f"concat=n={N}:v=0:a=1[aout{t}]")
-        maps += ["-map", f"[aout{t}]"]
+    for ai in range(n_audio):
+        parts.append("".join(f"[a{k}_{ai}]" for k in range(N)) + f"concat=n={N}:v=0:a=1[aout{ai}]")
+        maps += ["-map", f"[aout{ai}]"]
 
     titles = TRACK_TITLES_3 if n_audio == 3 else [f"{t('track.n', 'Ses')} {i + 1}" for i in range(n_audio)]
     cmd += ["-filter_complex", ";".join(parts)] + maps
-    for t in range(n_audio):
-        cmd += [f"-metadata:s:a:{t}", f"title={titles[t]}"]
+    for ai in range(n_audio):
+        cmd += [f"-metadata:s:a:{ai}", f"title={titles[ai]}"]
     prof = QUALITY_PROFILES.get(quality, QUALITY_PROFILES[DEFAULT_QUALITY])
     cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(prof["cpu"]), "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", prof["audio"], "-movflags", "+faststart", dst]
@@ -1199,6 +1284,7 @@ class TrimWindow(tk.Toplevel):
         self.small_var = tk.BooleanVar(value=False)  # küçük boyutta kaydet (yeniden kodlar)
         ttk.Checkbutton(btns, text=t("chk.small", "Küçük boyut"), variable=self.small_var).pack(side="left", padx=4)
         ttk.Button(btns, text=t("btn.save_merge", "Kaydet (birleştir)"), command=self._save).pack(side="left", padx=4)
+        ttk.Button(btns, text=t("btn.save_gif", "GIF olarak kaydet"), command=self._save_gif).pack(side="left", padx=4)
         ttk.Button(btns, text=t("btn.close", "Kapat"), command=self.destroy).pack(side="left", padx=4)
 
         if initial_path and os.path.exists(initial_path):
@@ -1297,6 +1383,40 @@ class TrimWindow(tk.Toplevel):
             self.config(cursor="")
 
 
+    def _save_gif(self):
+        """Parçaları (parça yoksa seçili kaynağın tamamını) GIF olarak kaydeder."""
+        segs = list(self.segments)
+        if not segs and self.src_var.get() in self.sources:
+            path = self.src_var.get()
+            segs = [(path, 0.0, self.sources[path])]
+        if not segs:
+            messagebox.showwarning(t("title.warning", "Uyarı"), t("trim.need_src", "Önce bir kaynak ekleyin."), parent=self)
+            return
+        total = sum(e - s for _, s, e in segs)
+        if total > 60 and not messagebox.askyesno(
+                t("title.warning", "Uyarı"),
+                t("gif.long", "GIF {d} sürecek; uzun GIF'ler çok büyük olur. Yine de devam edilsin mi?").format(
+                    d=format_time(total)), parent=self):
+            return
+        base, _ = os.path.splitext(segs[0][0])
+        dst = f"{base}_duzenlenmis.gif"
+        if os.path.exists(dst):
+            dst = f"{base}_duzenlenmis_{dt.datetime.now().strftime('%H%M%S')}.gif"
+        tmp = os.path.join(tempfile.gettempdir(), f"feescreenrec_gif_{os.getpid()}.mp4")
+        self.config(cursor="watch")
+        self.update()
+        try:
+            build_edit(segs, tmp, quality="Küçük")
+            export_gif(tmp, dst)
+            messagebox.showinfo(t("title.ok", "Tamam"), t("gif.saved", "GIF kaydedildi:\n{dst}").format(dst=dst), parent=self)
+        except Exception as e:
+            messagebox.showerror(t("title.error", "Hata"), t("gif.failed", "GIF oluşturulamadı:\n{e}").format(e=e), parent=self)
+        finally:
+            self.config(cursor="")
+            if os.path.exists(tmp):
+                os.remove(tmp)
+
+
 # ============================================================ çizim
 class DrawOverlay(tk.Toplevel):
     """Çizim modu: kaydedilen alanın üstüne hafif karartılmış bir katman koyar, fareyle çizilir.
@@ -1342,6 +1462,17 @@ class DrawOverlay(tk.Toplevel):
         self.update()
         self._exclude_from_capture()
         self._redraw()
+        self.toolbar = DrawToolbar(self)
+
+    def destroy(self):
+        self.toolbar = None
+        super().destroy()
+
+    def _focus(self):
+        """Odağı katmana verir (tuş kısayolları için) ve araç çubuğunu üstte tutar."""
+        self.focus_force()
+        if getattr(self, "toolbar", None) is not None:
+            self.toolbar.lift()
 
     def _on_key(self, e):
         """1-5: renk, P/A/R/T: araç. Metin yazılırken tuşlar kutuya gider, burada yorumlanmaz."""
@@ -1359,6 +1490,8 @@ class DrawOverlay(tk.Toplevel):
         else:
             return
         self._update_hint()
+        if self.toolbar is not None:
+            self.toolbar.refresh()
 
     def _undo(self, e):
         """Ctrl+Z: son açıklamayı geri alır (metin kutusu açıkken yoksayılır)."""
@@ -1381,15 +1514,7 @@ class DrawOverlay(tk.Toplevel):
         return x - self.geo["left"], y - self.geo["top"]
 
     def _exclude_from_capture(self):
-        if sys.platform != "win32":
-            return
-        u32 = ctypes.windll.user32
-        u32.GetAncestor.restype = ctypes.c_void_p
-        u32.GetAncestor.argtypes = [ctypes.c_void_p, ctypes.c_uint]
-        u32.SetWindowDisplayAffinity.argtypes = [ctypes.c_void_p, ctypes.c_uint]
-        u32.SetWindowDisplayAffinity.restype = ctypes.c_int
-        hwnd = u32.GetAncestor(self.winfo_id(), 2)  # GA_ROOT
-        self.excluded = bool(u32.SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE))
+        self.excluded = exclude_from_capture(self)
 
     def _redraw(self):
         """Tüm açıklamaları tuvale yeniden çizer (önizlemeler hariç)."""
@@ -1418,6 +1543,8 @@ class DrawOverlay(tk.Toplevel):
             self.canvas.create_rectangle(x0, y0, x1, y1, outline=color, width=width, tags=tags)
 
     def _begin(self, e):
+        if self.toolbar is not None:
+            self.toolbar.lift()  # katmana tıklanınca araç çubuğu altta kalmasın
         if self.tool == "text":
             self._start_text(e)
             return
@@ -1488,12 +1615,102 @@ class DrawOverlay(tk.Toplevel):
         if self.text_entry is not None:
             self.text_entry.destroy()
             self.text_entry = None
-        self.focus_force()
+        self._focus()
 
     def clear_strokes(self):
         self.strokes.clear()
         self.canvas.delete("stroke")
         self.canvas.delete("preview")
+
+
+class DrawToolbar(tk.Toplevel):
+    """Çizim modunda araç, renk, çizgi kalınlığı ve metin boyutunu fareyle seçmek için araç çubuğu.
+
+    Kayda girmez ve tıklanınca odak almaz; böylece klavye kısayolları çizim katmanında
+    çalışmaya devam eder. Sol baştaki tutamaçtan sürüklenerek taşınır.
+    """
+
+    TOOL_ICONS = {"free": "✎", "arrow": "➚", "rect": "▭", "text": "T"}
+
+    def __init__(self, overlay):
+        super().__init__(overlay)
+        self.ov = overlay
+        T = THEME
+        self.bg, self.sel = T["panel"], T["border"]
+        self.overrideredirect(True)
+        self.transient(overlay)  # sahibi katman: her zaman katmanın üstünde kalır
+        self.attributes("-topmost", True)
+        self.configure(bg=T["border"])
+        bar = tk.Frame(self, bg=self.bg, padx=4, pady=3)
+        bar.pack(padx=1, pady=1)
+        self.items = []  # (widget, seçili mi? fonksiyonu)
+
+        grip = tk.Label(bar, text="⠿", bg=self.bg, fg=T["muted"], font=("Segoe UI", 14), cursor="fleur")
+        grip.pack(side="left", padx=(2, 6))
+        grip.bind("<ButtonPress-1>", self._grab)
+        grip.bind("<B1-Motion>", self._drag)
+
+        for key, (kind, name) in TOOLS.items():
+            w = self._label(bar, f"{self.TOOL_ICONS[kind]} {key.upper()}", lambda k=kind: setattr(self.ov, "tool", k),
+                            tip=t("tool." + kind, name))
+            self.items.append((w, lambda k=kind: self.ov.tool == k))
+        self._sep(bar)
+        for i, (name, (tk_color, _)) in enumerate(DRAW_COLORS.items(), start=1):
+            w = self._label(bar, "●", lambda n=name: self.ov.color_var.set(n), fg=tk_color,
+                            font=("Segoe UI", 15), tip=f"{i}")
+            self.items.append((w, lambda n=name: self.ov.color_var.get() == n))
+        self._sep(bar)
+        for name, px in STROKE_WIDTHS.items():
+            c = tk.Canvas(bar, width=26, height=24, bg=self.bg, highlightthickness=0, cursor="hand2")
+            c.create_line(5, 12, 21, 12, width=px, fill=T["fg"], capstyle="round")
+            c.pack(side="left", padx=1)
+            c.bind("<Button-1>", lambda e, n=name: self._click(lambda: self.ov.width_var.set(n)))
+            self.items.append((c, lambda n=name: self.ov.width_var.get() == n))
+        self._sep(bar)
+        for name, pt in zip(TEXT_SIZES, (9, 12, 15)):
+            w = self._label(bar, "A", lambda n=name: self.ov.size_var.set(n), font=("Segoe UI", pt, "bold"))
+            self.items.append((w, lambda n=name: self.ov.size_var.get() == n))
+        self._sep(bar)
+        self._label(bar, "↶", lambda: self.ov._undo(None), font=("Segoe UI", 13, "bold"))
+        self._label(bar, t("tb.clear", "Temizle"), self.ov.clear_strokes, font=("Segoe UI", 9))
+        close = tk.Label(bar, text="✕", bg=self.bg, fg=T["accent_hi"], font=("Segoe UI", 12, "bold"),
+                         padx=6, cursor="hand2")
+        close.pack(side="left", padx=(4, 2))
+        close.bind("<Button-1>", lambda e: self.ov.on_exit())
+
+        self.update_idletasks()
+        geo = overlay.geo
+        x = geo["left"] + max(0, (geo["width"] - self.winfo_reqwidth()) // 2)
+        self.geometry(f"+{x}+{geo['top'] + 8}")
+        self.update()
+        exclude_from_capture(self, no_activate=True)
+        self.refresh()
+
+    def _sep(self, bar):
+        tk.Frame(bar, width=1, height=22, bg=THEME["border"]).pack(side="left", padx=5)
+
+    def _label(self, bar, text, cmd, fg=None, font=("Segoe UI", 10, "bold"), tip=None):
+        w = tk.Label(bar, text=text, bg=self.bg, fg=fg or THEME["fg"], font=font, padx=5, pady=1, cursor="hand2")
+        w.pack(side="left", padx=1)
+        w.bind("<Button-1>", lambda e: self._click(cmd))
+        return w
+
+    def _click(self, cmd):
+        cmd()
+        self.ov._update_hint()
+        self.refresh()
+        self.ov._focus()
+
+    def refresh(self):
+        """Seçili araç, renk, kalınlık ve boyutu vurgular."""
+        for w, is_on in self.items:
+            w.configure(bg=self.sel if is_on() else self.bg)
+
+    def _grab(self, e):
+        self._off = (e.x_root - self.winfo_x(), e.y_root - self.winfo_y())
+
+    def _drag(self, e):
+        self.geometry(f"+{e.x_root - self._off[0]}+{e.y_root - self._off[1]}")
 
 
 # ============================================================ pencere yakalama
@@ -1718,6 +1935,9 @@ Kayıt sürerken Ctrl+Alt+D tuşuna veya 'Çiz' düğmesine basarak çizim modun
 • Çizgi kalınlığı: ana pencerede 'Çizgi' listesinden İnce, Orta ya da Kalın
 • Ctrl+Z son çizimi geri alır. Sağ tık tüm çizimleri siler. Esc çizim modunu kapatır; kayıt devam eder.
 
+ARAÇ ÇUBUĞU
+Çizim modu açılınca kayıt alanının üstünde küçük bir araç çubuğu çıkar; kayda girmez. Soldan sağa: araçlar (✎ serbest, ➚ ok, ▭ dikdörtgen, T metin; yanlarındaki harf kısayoldur), beş renk, üç çizgi kalınlığı, üç metin boyutu (A), ↶ geri al, Temizle ve ✕ kapat. Seçili olan vurgulanır. Çubuğu soldaki ⠿ tutamacından sürükleyerek taşıyabilirsiniz. Klavye kısayolları da çalışmaya devam eder.
+
 METİN
 T aracını seçin, tuvalde istediğiniz yere tıklayın. Açılan kutuya yazın: Enter kaydeder, Esc iptal eder. Metnin boyutu '[' ve ']' tuşlarıyla (ya da ana pencerede 'Metin' listesiyle) Küçük, Orta ya da Büyük yapılır. Türkçe karakterler desteklenir.
 
@@ -1732,12 +1952,22 @@ Ekran kaydı Windows'un fare imlecini almadığı için, fare konumu küçük be
 2. 'Başlangıç' ve 'Bitiş' alanlarına 12.5 (saniye) ya da 01:23 (dakika:saniye) gibi değerler yazın, 'Parça ekle'ye basın.
 3. Aynı kaynaktan birkaç parça ekleyerek bölümler kesebilir, farklı kaynaklardan parça ekleyerek birleştirebilirsiniz. Listedeki sıra çıktıdaki sıradır; 'Yukarı', 'Aşağı', 'Sil' ve 'Temizle' ile düzenleyin.
 4. 'Kaydet (birleştir)' tek bir dosya üretir. Dosya, ilk parçanın kaynak dosyasının yanına '<ad>_duzenlenmis.mp4' olarak kaydedilir. Orijinal dosya değişmez.
-5. 'Küçük boyut' işaretliyse çıktı küçük kalite profiliyle yeniden kodlanır: dosya daha küçük, kalite biraz daha düşük olur."""),
+5. 'Küçük boyut' işaretliyse çıktı küçük kalite profiliyle yeniden kodlanır: dosya daha küçük, kalite biraz daha düşük olur.
+6. 'GIF olarak kaydet' parçaları (parça yoksa seçili kaynağın tamamını) sessiz, en fazla 800 px genişliğinde, saniyede 12 karelik bir GIF yapar. GIF'ler büyük olur; birkaç saniyelik kısa parçalar için uygundur."""),
+    ("help.h7", "Ekran görüntüsü ve geri sayım", "help.b7", """EKRAN GÖRÜNTÜSÜ
+'📷 Görüntü' düğmesi ya da Ctrl+Alt+S, kayıt alanının (bölge, pencere veya ekran) PNG görüntüsünü kayıt klasörüne 'ekran_<tarih>_<saat>.png' adıyla kaydeder ve panoya kopyalar; doğrudan bir sohbete ya da belgeye yapıştırabilirsiniz. Kayıt sürerken alınırsa ekrandaki çizimler de görüntüye eklenir.
+
+GERİ SAYIM
+Kayıt sekmesindeki 'Başlamadan önce 3 sn geri say' açıksa, kayıt başlatıldığında ekranın ortasında 3-2-1 sayılır; bu sürede hazırlanabilirsiniz. Geri sayım kayda girmez. Sayım sırasında başlat/durdur kısayoluna (varsayılan F9) yeniden basmak iptal eder. Zamanlanmış kayıtlar geri saymadan başlar.
+
+SÜRE GÖSTERGESİ
+Kayıt sürerken üstteki süre kırmızı, duraklatıldığında turuncu görünür."""),
     ("help.h6", "Kısayollar", "help.b6", """GENEL (uygulama odakta olmasa da çalışır; Kısayollar sekmesinden değiştirilebilir)
 • F9: Kaydı başlat / durdur
 • F10: Duraklat / devam
 • Ctrl+Alt+D: Çizim modunu aç / kapat
 • Ctrl+Alt+X: Tüm çizimleri temizle
+• Ctrl+Alt+S: Ekran görüntüsü al
 
 ÇİZİM MODUNDAYKEN
 • 1 – 5: Renk seç (Kırmızı, Sarı, Yeşil, Mavi, Beyaz)
@@ -1808,6 +2038,8 @@ class App(tk.Tk):
         self.key_var = tk.BooleanVar(value=True)  # kısayol tuşlarını göster
         self.quality_var = tk.StringVar(value=DEFAULT_QUALITY)  # kayıt kalitesi profili
         self.mix_var = tk.BooleanVar(value=True)  # ilk ses izi olarak karışım eklensin mi
+        self.countdown_var = tk.BooleanVar(value=get_setting("countdown", "1") == "1")  # 3 sn geri sayım
+        self._countdown = None  # geri sayım sürerken {"win": pencere, "n": kalan sn}
 
         with mss.MSS() as sct:
             self.monitors = list(sct.monitors[1:])
@@ -1845,8 +2077,9 @@ class App(tk.Tk):
         root.pack(fill="both", expand=True)
 
         # Üst bölüm: süre, durum ve ana kayıt düğmeleri her sekmede görünür.
-        ttk.Label(root, textvariable=self.time_var, font=("Segoe UI", 28, "bold"),
-                  anchor="center").pack(fill="x")
+        self.time_lbl = ttk.Label(root, textvariable=self.time_var, font=("Segoe UI", 28, "bold"),
+                                  anchor="center")
+        self.time_lbl.pack(fill="x")
         ttk.Label(root, textvariable=self.status_var, anchor="center", style="Muted.TLabel").pack(fill="x", pady=(0, 8))
         btns = ttk.Frame(root)
         btns.pack(pady=(0, 10))
@@ -1859,6 +2092,8 @@ class App(tk.Tk):
         ttk.Button(btns, text=t("btn.edit", "✂ Kırp..."), width=10, command=self._open_trim).pack(side="left", padx=4)
         ttk.Button(btns, text=t("btn.reveal", "📂 Gezgin'de göster"),
                    command=self._reveal_last).pack(side="left", padx=4)
+        ttk.Button(btns, text=t("btn.shot", "📷 Görüntü"), width=11,
+                   command=self.take_screenshot).pack(side="left", padx=4)
 
         nb = ttk.Notebook(root)
         nb.pack(fill="both", expand=True)
@@ -1897,6 +2132,9 @@ class App(tk.Tk):
         ttk.Label(rec, text=t("lbl.folder", "Klasör:")).grid(row=4, column=0, sticky="w", **pad)
         ttk.Entry(rec, textvariable=self.out_dir, width=30).grid(row=4, column=1, sticky="w", **pad)
         ttk.Button(rec, text=t("btn.browse", "Seç..."), command=self._pick_dir).grid(row=4, column=2, sticky="w", **pad)
+        ttk.Checkbutton(rec, text=t("chk.countdown", "Başlamadan önce 3 sn geri say"), variable=self.countdown_var,
+                        command=lambda: set_setting("countdown", "1" if self.countdown_var.get() else "0")).grid(
+            row=5, column=0, columnspan=3, sticky="w", padx=4, pady=(10, 0))
 
         # --- Ses: kaynak açma/kapama, canlı seviye, kazanç
         aud = tab("tab.audio", "Ses")
@@ -2000,7 +2238,7 @@ class App(tk.Tk):
                                         self.recorder.annotations, on_exit=self._close_draw,
                                         color_var=self.color_var, size_var=self.text_size_var,
                                         width_var=self.stroke_var)
-        self.status_var.set(t("status.draw_on", "Çizim açık: çizin (1-5: renk, sağ tık: temizle, Esc: kapat)"))
+        self.status_var.set(t("status.draw_on", "Çizim açık: araç çubuğundan veya kısayollarla seçin (Esc: kapat)"))
 
     def _close_draw(self):
         if self.draw_overlay is not None:
@@ -2125,10 +2363,90 @@ class App(tk.Tk):
 
     # ---------------------------------------------------------- kayıt kontrolü
     def toggle_record(self):
-        if self.recorder is None:
-            self.start()
+        if self._countdown is not None:
+            self._cancel_countdown()
+        elif self.recorder is None:
+            if self.countdown_var.get():
+                self._begin_countdown(3)
+            else:
+                self.start()
         else:
             self.stop()
+
+    def _begin_countdown(self, seconds):
+        """Seçili ekranın ortasında büyük bir geri sayım gösterir, sonra kaydı başlatır."""
+        mon = self.region or self.monitors[self.mon_combo.current()]
+        # Geri sayım sürerken kodlayıcı arka planda seçilir; sayım bitince kayıt beklemeden başlar.
+        threading.Thread(target=pick_encoder, daemon=True,
+                         args=(mon["width"] - mon["width"] % 2, mon["height"] - mon["height"] % 2,
+                               self.quality_var.get())).start()
+        win = tk.Toplevel(self)
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        win.attributes("-alpha", 0.85)
+        win.configure(bg=THEME["bg"])
+        lbl = tk.Label(win, text=str(seconds), bg=THEME["bg"], fg=THEME["accent"],
+                       font=("Segoe UI", 96, "bold"), width=2)
+        lbl.pack(padx=30, pady=10)
+        win.update_idletasks()
+        w, h = win.winfo_reqwidth(), win.winfo_reqheight()
+        win.geometry(f"+{mon['left'] + (mon['width'] - w) // 2}+{mon['top'] + (mon['height'] - h) // 2}")
+        win.update()
+        exclude_from_capture(win, no_activate=True)
+        self._countdown = {"win": win, "lbl": lbl, "n": seconds}
+        self.status_var.set(t("status.countdown", "Kayıt birazdan başlıyor (iptal: {key})").format(
+            key=hotkey_text(self.hotkeys["start"])))
+        self.after(1000, self._countdown_step)
+
+    def _countdown_step(self):
+        cd = self._countdown
+        if cd is None:
+            return
+        cd["n"] -= 1
+        if cd["n"] > 0:
+            cd["lbl"].configure(text=str(cd["n"]))
+            self.after(1000, self._countdown_step)
+            return
+        cd["win"].destroy()
+        self._countdown = None
+        self.update()  # pencere ekrandan kalksın, sonra kayıt başlasın
+        self.start()
+
+    def _cancel_countdown(self):
+        if self._countdown is not None:
+            self._countdown["win"].destroy()
+            self._countdown = None
+        self.status_var.set(t("status.countdown_cancel", "Geri sayım iptal edildi."))
+
+    def take_screenshot(self):
+        """Kayıt alanının (kayıt yoksa seçili alanın) PNG görüntüsünü kaydeder ve panoya kopyalar.
+
+        Kayıt sürüyorsa ekrandaki çizimler de görüntüye işlenir.
+        """
+        if self.recorder is not None:
+            area = self.recorder.grab_region
+        else:
+            area = self.region or self.monitors[self.mon_combo.current()]
+        area = {k: int(area[k]) for k in ("left", "top", "width", "height")}
+        try:
+            with mss.MSS() as sct:
+                shot = sct.grab(area)
+            frame = np.array(shot)[:, :, :3].copy()  # BGRA -> BGR
+            if self.recorder is not None and self.recorder.annotations and cv2 is not None:
+                draw_annotations(frame, list(self.recorder.annotations), area["left"], area["top"])
+            img = Image.fromarray(frame[:, :, ::-1].copy())
+            os.makedirs(self.out_dir.get(), exist_ok=True)
+            path = os.path.join(self.out_dir.get(), dt.datetime.now().strftime("ekran_%Y%m%d_%H%M%S.png"))
+            img.save(path)
+        except Exception as e:
+            messagebox.showerror(t("title.error", "Hata"), t("shot.failed", "Ekran görüntüsü alınamadı:\n{e}").format(e=e))
+            return
+        copied = copy_image_to_clipboard(img)
+        self.last_shot = path
+        msg = t("shot.saved", "Ekran görüntüsü kaydedildi: {name}").format(name=os.path.basename(path))
+        if copied:
+            msg += t("shot.copied", " (panoya kopyalandı)")
+        self.status_var.set(msg)
 
     def start(self):
         os.makedirs(self.out_dir.get(), exist_ok=True)
@@ -2163,6 +2481,7 @@ class App(tk.Tk):
         self.start_btn.config(text=t("btn.stop", "■ Durdur") + self._hk_suffix("start"))
         self.pause_btn.config(state="normal", text=t("btn.pause", "❚❚ Duraklat") + self._hk_suffix("pause"))
         self.status_var.set(t("status.recording", "Kaydediliyor → {name}  [{enc}]").format(name=name, enc=self.recorder.encoder))
+        self.time_lbl.configure(foreground=THEME["accent"])  # kayıt sürerken sayaç kırmızı
         self._tick()
 
     def toggle_pause(self):
@@ -2172,10 +2491,12 @@ class App(tk.Tk):
             self.recorder.resume()
             self.pause_btn.config(text=t("btn.pause", "❚❚ Duraklat") + self._hk_suffix("pause"))
             self.status_var.set(t("status.recording_plain", "Kaydediliyor"))
+            self.time_lbl.configure(foreground=THEME["accent"])
         else:
             self.recorder.pause()
             self.pause_btn.config(text=t("btn.resume", "▶ Devam") + self._hk_suffix("pause"))
             self.status_var.set(t("status.paused", "Duraklatıldı"))
+            self.time_lbl.configure(foreground=PAUSE_COLOR)
 
     # ---------------------------------------------------------- güncelleme
     def _start_update_check(self):
@@ -2300,6 +2621,7 @@ class App(tk.Tk):
         self.start_btn.config(text=t("btn.start", "● Kaydı Başlat") + self._hk_suffix("start"), state="normal")
         self.pause_btn.config(text=t("btn.pause", "❚❚ Duraklat") + self._hk_suffix("pause"))
         self.time_var.set("00:00:00")
+        self.time_lbl.configure(foreground=THEME["fg"])
 
     # ----------------------------------------------------- genel kısayollar
     def _register_hotkeys(self):
@@ -2439,6 +2761,8 @@ class App(tk.Tk):
                 self.toggle_draw()
             elif msg.wParam == HOTKEY_CLEAR:
                 self.clear_drawings()
+            elif msg.wParam == HOTKEY_SHOT:
+                self.take_screenshot()
         self.after(100, self._poll_hotkeys)
 
     # --------------------------------------------------------- sistem tepsisi
@@ -2487,10 +2811,12 @@ class App(tk.Tk):
             self._quit_app()
 
     def _quit_app(self):
+        if self._countdown is not None:
+            self._cancel_countdown()
         if self.recorder is not None:
             self.stop()
         if sys.platform == "win32":
-            for hk in (HOTKEY_START_STOP, HOTKEY_PAUSE, HOTKEY_DRAW, HOTKEY_CLEAR):
+            for hk in HOTKEY_IDS.values():
                 self._hotkey_user32.UnregisterHotKey(None, hk)
         if self.tray is not None:
             self.tray.stop()

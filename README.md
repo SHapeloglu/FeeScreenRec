@@ -44,18 +44,19 @@ Kayıt dosyası `kayit_` ile başlar ve tarih-saat bilgisi içerir.
 
 ## Ana pencere ve sekmeler
 
-Pencerenin üst kısmında her zaman görünenler: büyük kayıt süresi, durum satırı ve düğmeler (**Kaydı Başlat**, **Duraklat**, **Kırp...**, **Gezgin'de göster**).
+Pencerenin üst kısmında her zaman görünenler: büyük kayıt süresi (kayıtta kırmızı, duraklatınca turuncu), durum satırı ve düğmeler (**Kaydı Başlat**, **Duraklat**, **Kırp...**, **Gezgin'de göster**, **📷 Görüntü**).
 
 Ayarlar sekmelerde toplanmıştır:
 
 | Sekme | İçerik |
 |---|---|
-| **Kayıt** | Ekran, alan (bölge/tam ekran/pencere), FPS, kalite, klasör |
+| **Kayıt** | Ekran, alan (bölge/tam ekran/pencere), FPS, kalite, klasör, 3 sn geri sayım |
 | **Ses** | Sistem sesi ve mikrofon: açma/kapama, canlı seviye, kazanç, karışık ses izi |
 | **Kamera** | Web kamerası seçimi, konum, boyut, şekil |
 | **Çizim ve fare** | Çizim aracı, renk, metin boyutu, çizgi kalınlığı, tıklama halkası, imleç, kısayol tuşları |
 | **Zamanlama** | Belirli saatte otomatik başlatma |
 | **Paylaşım** | Google Drive'a yükleme |
+| **Kısayollar** | Genel kısayolları değiştirme |
 | **Yardım** | Bu uygulamadaki özelliklerin kısa kullanım kılavuzu |
 
 Alt satırda **Dil** seçici bulunur.
@@ -124,6 +125,7 @@ Aşağıdaki tablo varsayılan kısayolları gösterir:
 | **F10** | Duraklat / devam. Duraklatılan süre kayda girmez |
 | **Ctrl+Alt+D** | Çizim modunu aç / kapat |
 | **Ctrl+Alt+X** | Tüm çizimleri temizle |
+| **Ctrl+Alt+S** | Ekran görüntüsü al (PNG + panoya kopyala) |
 
 **Çizim modundayken:**
 
@@ -153,6 +155,18 @@ Kayıt sürerken **Ctrl+Alt+D** tuşuna veya **🖍 Çiz** düğmesine basarak �
 - **Çizgi**: İnce (2 px), Orta (4 px) veya Kalın (8 px). Seçim sonra çizilen şekillere uygulanır.
 - **Ctrl+Z**: son çizimi geri alır. **Sağ tık** tüm çizimleri temizler. **Ctrl+Alt+X** de tüm çizimleri siler.
 - **Esc** veya **Ctrl+Alt+D** çizim modunu kapatır; kayıt devam eder.
+
+### Araç çubuğu
+
+Çizim modu açılınca kayıt alanının üstünde küçük bir araç çubuğu çıkar; kayda girmez ve tıklanınca klavye odağını çalmaz, yani kısayollar çalışmaya devam eder. Soldan sağa:
+
+- **Araçlar:** ✎ serbest (P), ➚ ok (A), ▭ dikdörtgen (R), T metin (T)
+- **Renkler:** beş renk (1–5)
+- **Çizgi kalınlığı:** ince, orta, kalın
+- **Metin boyutu:** üç boy **A**
+- **↶** geri al, **Temizle**, **✕** çizim modunu kapat
+
+Seçili olanlar vurgulanır. Çubuğu soldaki **⠿** tutamacından sürükleyerek taşıyabilirsiniz.
 
 Her çizim, çizildiği andaki rengiyle kaydedilir; renk sonradan değişirse önceki çizimler etkilenmez.
 
@@ -210,6 +224,15 @@ Kayıt bittikten sonra **✂ Kırp...** düğmesiyle açılan pencere bir düzen
 3. Aynı kaynaktan birkaç parça ekleyerek bölümler kesebilir, farklı kaynaklardan parça ekleyerek birleştirebilirsiniz. Listedeki sıra çıktıdaki sıradır; **Yukarı**, **Aşağı**, **Sil** ve **Temizle** ile düzenleyin.
 4. **Kaydet (birleştir)** tek bir dosya üretir. Dosya, ilk parçanın kaynak dosyasının yanına `<ad>_duzenlenmis.mp4` olarak kaydedilir. Orijinal dosya değişmez.
 5. **Küçük boyut** işaretliyse çıktı küçük kalite profiliyle yeniden kodlanır.
+6. **GIF olarak kaydet** parçaları (parça yoksa seçili kaynağın tamamını) sessiz bir GIF'e çevirir: en fazla 800 px genişlik, saniyede 12 kare, `<ad>_duzenlenmis.gif`. GIF'ler büyük olur; birkaç saniyelik kısa parçalar için uygundur.
+
+## Ekran görüntüsü
+
+**📷 Görüntü** düğmesi ya da **Ctrl+Alt+S**, kayıt alanının (bölge, pencere veya ekran) PNG görüntüsünü kayıt klasörüne `ekran_<tarih>_<saat>.png` olarak kaydeder ve panoya kopyalar. Kayıt sürerken alınırsa ekrandaki çizimler de görüntüye eklenir.
+
+## Geri sayım
+
+**Kayıt** sekmesindeki **Başlamadan önce 3 sn geri say** açıksa (varsayılan), kayıt başlatılınca ekranın ortasında 3-2-1 sayılır. Geri sayım kayda girmez. Sayım sırasında başlat/durdur kısayoluna (varsayılan F9) yeniden basmak iptal eder. Zamanlanmış kayıtlar geri saymadan başlar.
 
 ## Kaydı paylaşma
 
