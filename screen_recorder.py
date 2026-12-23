@@ -232,7 +232,7 @@ DRAW_COLORS = {
     "Beyaz": ("#ffffff", (255, 255, 255)),
 }
 DEFAULT_COLOR = "Kırmızı"
-APP_VERSION = "1.6.1"  # kurulum dosyası adı ve pencere başlığı bu değeri kullanır
+APP_VERSION = "1.7.0"  # kurulum dosyası adı ve pencere başlığı bu değeri kullanır
 STROKE_WIDTHS = {"İnce": 2, "Orta": 4, "Kalın": 8}  # çizgi kalınlıkları (piksel)
 DEFAULT_STROKE = "Orta"
 
@@ -564,6 +564,10 @@ class Recorder:
         self.highlight_clicks = highlight_clicks
         self.show_cursor = show_cursor
         self.clicks = []  # [(kayıt_zamanı, x, y)] sol/sağ tıklama anları
+        self.zoom_clicks = []  # otomatik zoom için tıklamalar (çizim ve kontrol çubuğu tıklamaları hariç)
+        self.drawing = False  # çizim modu açıkken tıklamalar zoom'a alınmaz
+        self.ignore_rects = []  # [(sol, üst, sağ, alt)]: bu alanlardaki tıklamalar zoom'a alınmaz
+        self.zoom_data = None  # durdurulunca: {"w", "h", "clicks": [(t, x, y)]} (karedeki koordinatlar)
         self.click_thread = None
         self.highlight_keys = highlight_keys
         self.keys = []  # [(kayıt_zamanı, img, alpha, ad)] gösterilecek kısayollar
@@ -654,7 +658,10 @@ class Recorder:
             left, right, x, y = self._mouse_state()
             for i, down in enumerate((left, right)):
                 if down and not was[i] and not self.paused:
-                    self.clicks.append((self.clock(), x, y))
+                    now = self.clock()
+                    self.clicks.append((now, x, y))
+                    if not self.drawing and not any(l <= x < r and t_ <= y < b for l, t_, r, b in self.ignore_rects):
+                        self.zoom_clicks.append((now, x, y))
                 was[i] = down
             time.sleep(0.005)
 
@@ -723,9 +730,9 @@ class Recorder:
 
         self.thread = threading.Thread(target=self._video_loop, daemon=True)
         self.thread.start()
-        if self.highlight_clicks:
-            self.click_thread = threading.Thread(target=self._click_loop, daemon=True)
-            self.click_thread.start()
+        # Tıklamalar her zaman izlenir: halka seçeneği kapalı olsa da otomatik zoom için gerekir.
+        self.click_thread = threading.Thread(target=self._click_loop, daemon=True)
+        self.click_thread.start()
         if self.highlight_keys:
             self.key_thread = threading.Thread(target=self._key_loop, daemon=True)
             self.key_thread.start()
@@ -845,6 +852,10 @@ class Recorder:
 
         self._mux(duration)
         shutil.rmtree(self.tmpdir, ignore_errors=True)
+        g = self.grab_region
+        self.zoom_data = {"w": self.width, "h": self.height, "clicks": [
+            (round(t_, 3), x - g["left"], y - g["top"]) for t_, x, y in self.zoom_clicks
+            if 0 <= x - g["left"] < self.width and 0 <= y - g["top"] < self.height and t_ <= duration]}
         return self.out_path
 
     def _cleanup_audio(self):
@@ -1190,6 +1201,141 @@ def media_info(path):
     audio = sum(1 for line in out.splitlines() if "Audio:" in line)
     return duration, width & ~1, height & ~1, audio
 
+
+
+def save_zoom_clicks(path, data):
+    """Kaydın tıklama bilgisini (otomatik zoom için) uygulama veritabanında saklar."""
+    con = _app_db()
+    con.execute("CREATE TABLE IF NOT EXISTS zoom_clicks (path TEXT PRIMARY KEY, data TEXT)")
+    con.execute("INSERT OR REPLACE INTO zoom_clicks (path, data) VALUES (?, ?)",
+                (os.path.normcase(os.path.abspath(path)), json.dumps(data)))
+    con.commit()
+    con.close()
+
+
+def load_zoom_clicks(path):
+    con = _app_db()
+    con.execute("CREATE TABLE IF NOT EXISTS zoom_clicks (path TEXT PRIMARY KEY, data TEXT)")
+    row = con.execute("SELECT data FROM zoom_clicks WHERE path = ?",
+                      (os.path.normcase(os.path.abspath(path)),)).fetchone()
+    con.close()
+    return json.loads(row[0]) if row else None
+
+
+def forget_zoom_clicks(path):
+    con = _app_db()
+    con.execute("CREATE TABLE IF NOT EXISTS zoom_clicks (path TEXT PRIMARY KEY, data TEXT)")
+    con.execute("DELETE FROM zoom_clicks WHERE path = ?", (os.path.normcase(os.path.abspath(path)),))
+    con.commit()
+    con.close()
+
+
+def send_to_recycle_bin(path):
+    """Dosyayı Geri Dönüşüm Kutusu'na taşır (kalıcı silmez). Başarılıysa True."""
+    if sys.platform != "win32":
+        return False
+
+    class SHFILEOPSTRUCTW(ctypes.Structure):
+        _fields_ = [("hwnd", ctypes.c_void_p), ("wFunc", ctypes.c_uint), ("pFrom", ctypes.c_wchar_p),
+                    ("pTo", ctypes.c_wchar_p), ("fFlags", ctypes.c_ushort), ("fAnyOperationsAborted", ctypes.c_int),
+                    ("hNameMappings", ctypes.c_void_p), ("lpszProgressTitle", ctypes.c_wchar_p)]
+
+    op = SHFILEOPSTRUCTW()
+    op.wFunc = 3  # FO_DELETE
+    op.pFrom = os.path.abspath(path) + "\0"  # çift sıfırla biten liste
+    op.fFlags = 0x40 | 0x10 | 0x04 | 0x400  # ALLOWUNDO | NOCONFIRMATION | SILENT | NOERRORUI
+    shell32 = ctypes.WinDLL("shell32")
+    shell32.SHFileOperationW.argtypes = [ctypes.POINTER(SHFILEOPSTRUCTW)]
+    return shell32.SHFileOperationW(ctypes.byref(op)) == 0 and not os.path.exists(path)
+
+
+def video_fps(path):
+    out = subprocess.run([ffmpeg_exe(), "-i", path], capture_output=True, text=True,
+                         creationflags=CREATE_NO_WINDOW).stderr
+    m = re.search(r"Video:.*?(\d+(?:\.\d+)?) fps", out)
+    return float(m[1]) if m else 30.0
+
+
+ZOOM_FACTOR = 1.8  # tıklamada yakınlaştırma oranı
+ZOOM_LEAD = 0.35  # tıklamadan bu kadar önce yakınlaşmaya başlar (sn)
+ZOOM_HOLD = 1.6  # tıklamadan sonra bu kadar yakın kalır (sn)
+
+
+def zoom_plan(clicks, n_frames, fps, width, height, factor=ZOOM_FACTOR):
+    """Her kare için (oran, merkez_x, merkez_y) üretir: tıklamalarda yumuşakça yakınlaşır, sonra uzaklaşır."""
+    clicks = sorted(clicks)
+    dt = 1.0 / fps
+    kz = 1 - np.exp(-dt / 0.18)  # yakınlaşma yumuşatması
+    kc = 1 - np.exp(-dt / 0.25)  # kaydırma yumuşatması
+    z, cx, cy = 1.0, width / 2, height / 2
+    j = 0
+    active = None
+    plan = []
+    for i in range(n_frames):
+        ft = i * dt
+        while j < len(clicks) and clicks[j][0] - ZOOM_LEAD <= ft:
+            active = clicks[j]
+            j += 1
+        if active is not None and ft <= active[0] + ZOOM_HOLD:
+            tz, tx, ty = factor, active[1], active[2]
+        else:
+            tz, tx, ty = 1.0, cx, cy
+        if z < 1.02 and tz > 1.0:
+            cx, cy = tx, ty  # tam görünümden yakınlaşırken doğrudan tıklanan yere odaklan
+        z += (tz - z) * kz
+        cx += (tx - cx) * kc
+        cy += (ty - cy) * kc
+        plan.append((z, cx, cy))
+    return plan
+
+
+def build_auto_zoom(src, dst, clicks, quality=DEFAULT_QUALITY, progress=None):
+    """Kaydı, tıklamaların olduğu anlarda o noktaya yakınlaşarak yeniden kodlar. Ses izleri aynen kopyalanır."""
+    duration, W, H, n_audio = media_info(src)
+    fps = video_fps(src)
+    n_frames = max(1, int(round(duration * fps)))
+    plan = zoom_plan(clicks, n_frames, fps, W, H)
+    prof = QUALITY_PROFILES.get(quality, QUALITY_PROFILES[DEFAULT_QUALITY])
+    dec = subprocess.Popen([ffmpeg_exe(), "-loglevel", "error", "-i", src, "-vf", f"scale={W}:{H}",
+                            "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
+                           stdout=subprocess.PIPE, creationflags=CREATE_NO_WINDOW)
+    enc_cmd = [ffmpeg_exe(), "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24",
+               "-s", f"{W}x{H}", "-r", f"{fps:g}", "-i", "-", "-i", src, "-map", "0:v"]
+    if n_audio:
+        enc_cmd += ["-map", "1:a", "-c:a", "copy"]
+    enc_cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(prof["cpu"]), "-pix_fmt", "yuv420p",
+                "-movflags", "+faststart", dst]
+    enc = subprocess.Popen(enc_cmd, stdin=subprocess.PIPE, creationflags=CREATE_NO_WINDOW)
+    size = W * H * 3
+    i = 0
+    try:
+        while True:
+            buf = dec.stdout.read(size)
+            if len(buf) < size:
+                break
+            z, cx, cy = plan[min(i, len(plan) - 1)]
+            if z > 1.003:
+                frame = np.frombuffer(buf, np.uint8).reshape(H, W, 3)
+                cw, ch = W / z, H / z
+                x0 = min(max(cx - cw / 2, 0), W - cw)
+                y0 = min(max(cy - ch / 2, 0), H - ch)
+                crop = frame[int(y0):int(y0 + ch), int(x0):int(x0 + cw)]
+                buf = cv2.resize(crop, (W, H), interpolation=cv2.INTER_LINEAR).tobytes()
+            enc.stdin.write(buf)
+            i += 1
+            if progress and i % 15 == 0:
+                progress(min(1.0, i / n_frames))
+    finally:
+        dec.stdout.close()
+        dec.wait()
+        try:
+            enc.stdin.close()
+        except OSError:
+            pass
+        enc.wait()
+    if enc.returncode != 0 or i == 0:
+        raise RuntimeError("ffmpeg kodlama hatası")
+    return dst
 
 
 def exclude_from_capture(widget, no_activate=False):
@@ -1786,6 +1932,111 @@ class DrawToolbar(tk.Toplevel):
         self.geometry(f"+{e.x_root - self._off[0]}+{e.y_root - self._off[1]}")
 
 
+class RecordingChrome:
+    """Kayıt sırasında: kaydedilen bölgenin çevresinde ince bir çerçeve ve küçük bir kontrol çubuğu.
+
+    İkisi de kayda girmez ve tıklanınca odak almaz. Tam ekran kayıtta çerçeve çizilmez
+    (bölge ekranın kendisidir). Çubuk soldaki tutamaçtan sürüklenerek taşınır.
+    """
+
+    THICK = 3
+
+    def __init__(self, app, region, monitor, draw_frame):
+        self.app = app
+        T = THEME
+        self.bg = T["panel"]
+        self.frames = []
+        if draw_frame:
+            l, t_, w, h = region["left"], region["top"], region["width"], region["height"]
+            k = self.THICK
+            for x, y, fw, fh in ((l - k, t_ - k, w + 2 * k, k), (l - k, t_ + h, w + 2 * k, k),
+                                 (l - k, t_, k, h), (l + w, t_, k, h)):
+                f = tk.Toplevel(app)
+                f.overrideredirect(True)
+                f.attributes("-topmost", True)
+                f.configure(bg=T["accent"])
+                f.geometry(f"{fw}x{fh}+{x}+{y}")
+                self.frames.append(f)
+
+        bar = self.bar = tk.Toplevel(app)
+        bar.overrideredirect(True)
+        bar.attributes("-topmost", True)
+        bar.configure(bg=T["border"])
+        inner = tk.Frame(bar, bg=self.bg, padx=4, pady=2)
+        inner.pack(padx=1, pady=1)
+        grip = tk.Label(inner, text="⠿", bg=self.bg, fg=T["muted"], font=("Segoe UI", 13), cursor="fleur")
+        grip.pack(side="left", padx=(2, 4))
+        grip.bind("<ButtonPress-1>", self._grab)
+        grip.bind("<B1-Motion>", self._drag)
+        self.dot = tk.Label(inner, text="●", bg=self.bg, fg=T["accent"], font=("Segoe UI", 12))
+        self.dot.pack(side="left")
+        self.time_lbl = tk.Label(inner, text="00:00:00", bg=self.bg, fg=T["fg"], font=("Segoe UI", 11, "bold"))
+        self.time_lbl.pack(side="left", padx=(2, 8))
+        self.pause_lbl = self._button(inner, "❚❚", app.toggle_pause, t("cb.pause", "Duraklat / devam"))
+        self._button(inner, "■", app.toggle_record, t("cb.stop", "Durdur"), fg=T["accent_hi"])
+        self._button(inner, "🖍", app.toggle_draw, t("cb.draw", "Çiz"))
+        self._button(inner, "📷", app.take_screenshot, t("cb.shot", "Ekran görüntüsü"))
+
+        bar.update_idletasks()
+        bw, bh = bar.winfo_reqwidth(), bar.winfo_reqheight()
+        x = region["left"] + (region["width"] - bw) // 2
+        below = region["top"] + region["height"] + 10
+        if draw_frame and below + bh <= monitor["top"] + monitor["height"] - 50:
+            y = below  # bölgenin altında, ekranda yer varsa
+        else:
+            y = region["top"] + region["height"] - bh - 60  # bölgenin içinde, alt kenara yakın
+        x = min(max(x, monitor["left"]), monitor["left"] + monitor["width"] - bw)
+        bar.geometry(f"+{x}+{y}")
+        bar.update()
+        for w in self.frames + [bar]:
+            w.update_idletasks()
+            exclude_from_capture(w, no_activate=True)
+        self._sync_ignore()
+
+    def _button(self, parent, text, cmd, tip, fg=None):
+        b = tk.Label(parent, text=text, bg=self.bg, fg=fg or THEME["fg"], font=("Segoe UI", 12, "bold"),
+                     padx=6, cursor="hand2")
+        b.pack(side="left", padx=1)
+        b.bind("<Button-1>", lambda e: cmd())
+        b.bind("<Enter>", lambda e: b.configure(bg=THEME["hover"]))
+        b.bind("<Leave>", lambda e: b.configure(bg=self.bg))
+        return b
+
+    def _sync_ignore(self):
+        """Çubuğa yapılan tıklamalar otomatik zoom'u tetiklemesin."""
+        rec = self.app.recorder
+        if rec is not None:
+            b = self.bar
+            rec.ignore_rects = [(b.winfo_rootx(), b.winfo_rooty(),
+                                 b.winfo_rootx() + b.winfo_width(), b.winfo_rooty() + b.winfo_height())]
+
+    def _grab(self, e):
+        self._off = (e.x_root - self.bar.winfo_x(), e.y_root - self.bar.winfo_y())
+
+    def _drag(self, e):
+        self.bar.geometry(f"+{e.x_root - self._off[0]}+{e.y_root - self._off[1]}")
+        self._sync_ignore()
+
+    def set_time(self, text):
+        self.time_lbl.configure(text=text)
+
+    def set_paused(self, paused):
+        self.dot.configure(fg=PAUSE_COLOR if paused else THEME["accent"])
+        self.pause_lbl.configure(text="▶" if paused else "❚❚")
+
+    def lift(self):
+        for w in self.frames + [self.bar]:
+            w.lift()
+
+    def destroy(self):
+        for w in self.frames + [self.bar]:
+            try:
+                w.destroy()
+            except tk.TclError:
+                pass
+        self.frames = []
+
+
 # ============================================================ pencere yakalama
 class BITMAPINFOHEADER(ctypes.Structure):
     _fields_ = [("biSize", ctypes.c_uint32), ("biWidth", ctypes.c_int32), ("biHeight", ctypes.c_int32),
@@ -2027,6 +2278,15 @@ Ekran kaydı Windows'un fare imlecini almadığı için, fare konumu küçük be
 4. 'Kaydet (birleştir)' tek bir dosya üretir. Dosya, ilk parçanın kaynak dosyasının yanına '<ad>_duzenlenmis.mp4' olarak kaydedilir. Orijinal dosya değişmez.
 5. 'Küçük boyut' işaretliyse çıktı küçük kalite profiliyle yeniden kodlanır: dosya daha küçük, kalite biraz daha düşük olur.
 6. 'GIF olarak kaydet' parçaları (parça yoksa seçili kaynağın tamamını) sessiz, en fazla 800 px genişliğinde, saniyede 12 karelik bir GIF yapar. GIF'ler büyük olur; birkaç saniyelik kısa parçalar için uygundur."""),
+    ("help.h8", "Kayıtlar sekmesi ve otomatik zoom", "help.b8", """KAYITLAR SEKMESİ
+Kayıt klasöründeki kayıtları (kayit_...), ekran görüntülerini (ekran_...) ve bunlardan üretilen dosyaları en yenisi üstte listeler. Bir dosyayı seçip: 'Aç' (çift tık da açar), 'Klasörde göster', 'Kırp...' (MP4), '🔍 Otomatik zoom' (MP4) veya 'Sil' kullanın. Sil, dosyayı Geri Dönüşüm Kutusu'na taşır; oradan geri alabilirsiniz.
+
+OTOMATİK ZOOM
+Kayıt sırasında yaptığınız tıklamalar saklanır. '🔍 Otomatik zoom', kaydın bir kopyasını '<ad>_zoom.mp4' olarak üretir: her tıklamadan hemen önce o noktaya yumuşakça 1,8 kat yakınlaşır, kısa süre sonra geri uzaklaşır; art arda tıklamalarda görüntü tıklanan yerler arasında kayar. Ses aynen korunur, orijinal dosya değişmez. İşlem arka planda yapılır; ilerleme durum satırında görünür.
+Çizim modundaki ve kontrol çubuğundaki tıklamalar yakınlaştırmaz. Tıklama bilgisi yalnızca bu sürümle yapılan orijinal kayıtlarda vardır; kırpılmış ya da birleştirilmiş dosyalarda kullanılamaz.
+
+KAYIT ÇERÇEVESİ VE KONTROL ÇUBUĞU
+Kayıt sekmesindeki seçenek açıksa (varsayılan), kayıt sürerken bölge ya da pencere kaydında kaydedilen alanın çevresinde kırmızı ince bir çerçeve görünür. Ayrıca süreyi gösteren küçük bir çubukla duraklatabilir (❚❚ / ▶), durdurabilir (■), çizim modunu açabilir (🖍) ve ekran görüntüsü alabilirsiniz (📷). Çubuğu soldaki ⠿ tutamacından sürükleyerek taşıyın. Çerçeve ve çubuk kayda girmez."""),
     ("help.h7", "Ekran görüntüsü ve geri sayım", "help.b7", """EKRAN GÖRÜNTÜSÜ
 '📷 Görüntü' düğmesi ya da Ctrl+Alt+S, kayıt alanının (bölge, pencere veya ekran) PNG görüntüsünü kayıt klasörüne 'ekran_<tarih>_<saat>.png' adıyla kaydeder ve panoya kopyalar; doğrudan bir sohbete ya da belgeye yapıştırabilirsiniz. Kayıt sürerken alınırsa ekrandaki çizimler de görüntüye eklenir.
 
@@ -2113,6 +2373,9 @@ class App(tk.Tk):
         self.mix_var = tk.BooleanVar(value=True)  # ilk ses izi olarak karışım eklensin mi
         self.countdown_var = tk.BooleanVar(value=get_setting("countdown", "1") == "1")  # 3 sn geri sayım
         self._countdown = None  # geri sayım sürerken {"win": pencere, "n": kalan sn}
+        self.chrome_var = tk.BooleanVar(value=get_setting("rec_chrome", "1") == "1")  # çerçeve + kontrol çubuğu
+        self.chrome = None  # kayıt sırasında RecordingChrome
+        self._zoom_job = None  # otomatik zoom sürerken {"thread", "result", "progress"}
 
         with mss.MSS() as sct:
             self.monitors = list(sct.monitors[1:])
@@ -2208,6 +2471,10 @@ class App(tk.Tk):
         ttk.Checkbutton(rec, text=t("chk.countdown", "Başlamadan önce 3 sn geri say"), variable=self.countdown_var,
                         command=lambda: set_setting("countdown", "1" if self.countdown_var.get() else "0")).grid(
             row=5, column=0, columnspan=3, sticky="w", padx=4, pady=(10, 0))
+        ttk.Checkbutton(rec, text=t("chk.chrome", "Kayıt sırasında çerçeve ve kontrol çubuğu göster"),
+                        variable=self.chrome_var,
+                        command=lambda: set_setting("rec_chrome", "1" if self.chrome_var.get() else "0")).grid(
+            row=6, column=0, columnspan=3, sticky="w", padx=4, pady=(2, 0))
 
         # --- Ses: kaynak açma/kapama, canlı seviye, kazanç
         aud = tab("tab.audio", "Ses")
@@ -2269,6 +2536,10 @@ class App(tk.Tk):
         ttk.Button(shr, text=t("btn.drive", "☁ Drive'a yükle (seçilen kişiler)"),
                    command=self._upload_drive).grid(row=0, column=0, sticky="w", **pad)
 
+        self.files_tab = tab("tab.files", "Kayıtlar")
+        self._build_files_tab(self.files_tab)
+        nb.bind("<<NotebookTabChanged>>",
+                lambda e: self._refresh_files() if nb.select() == str(self.files_tab) else None)
         self._build_hotkey_tab(tab("tab.hotkeys", "Kısayollar"))
         build_help_tab(tab("tab.help", "Yardım"))
 
@@ -2311,6 +2582,9 @@ class App(tk.Tk):
                                         self.recorder.annotations, on_exit=self._close_draw,
                                         color_var=self.color_var, size_var=self.text_size_var,
                                         width_var=self.stroke_var)
+        self.recorder.drawing = True
+        if self.chrome is not None:
+            self.chrome.lift()
         self.status_var.set(t("status.draw_on", "Çizim açık: araç çubuğundan veya kısayollarla seçin (Esc: kapat)"))
 
     def _close_draw(self):
@@ -2318,6 +2592,7 @@ class App(tk.Tk):
             self.draw_overlay.destroy()
             self.draw_overlay = None
         if self.recorder is not None:
+            self.recorder.drawing = False
             self.status_var.set(t("status.recording_plain", "Kaydediliyor"))
 
     def clear_drawings(self):
@@ -2426,6 +2701,160 @@ class App(tk.Tk):
         self.window_hwnd = None
         self.region_var.set("Tam ekran")
 
+    # ---------------------------------------------------------- kayıtlar sekmesi
+    FILE_PATTERNS = ("kayit_*.mp4", "kayit_*.gif", "ekran_*.png")
+
+    def _build_files_tab(self, frame):
+        cols = ("name", "date", "size")
+        self.files_tree = ttk.Treeview(frame, columns=cols, show="headings", height=9, selectmode="browse")
+        for c, (text, w) in zip(cols, ((t("files.name", "Dosya"), 300), (t("files.date", "Tarih"), 130),
+                                       (t("files.size", "Boyut"), 80))):
+            self.files_tree.heading(c, text=text)
+            self.files_tree.column(c, width=w, anchor="w" if c == "name" else "e")
+        sb = ttk.Scrollbar(frame, orient="vertical", command=self.files_tree.yview)
+        self.files_tree.configure(yscrollcommand=sb.set)
+        self.files_tree.grid(row=0, column=0, sticky="nsew")
+        sb.grid(row=0, column=1, sticky="ns")
+        self.files_tree.bind("<Double-1>", lambda e: self._file_open())
+        btns = ttk.Frame(frame)
+        btns.grid(row=1, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        for key, default, cmd in (("files.open", "Aç", self._file_open),
+                                  ("files.reveal", "Klasörde göster", self._file_reveal),
+                                  ("files.trim", "Kırp...", self._file_trim),
+                                  ("files.zoom", "🔍 Otomatik zoom", self._file_zoom),
+                                  ("files.delete", "Sil", self._file_delete),
+                                  ("files.refresh", "Yenile", self._refresh_files)):
+            ttk.Button(btns, text=t(key, default), command=cmd).pack(side="left", padx=(0, 4))
+        self.files_paths = {}
+
+    def _refresh_files(self):
+        """Kayıt klasöründeki kayıtları, ekran görüntülerini ve düzenlenmiş dosyaları yeniden listeler (en yeni üstte)."""
+        import glob
+        folder = self.out_dir.get()
+        paths = set()
+        for pat in self.FILE_PATTERNS:
+            paths.update(glob.glob(os.path.join(folder, pat)))
+        items = sorted(((os.path.getmtime(p), p) for p in paths if os.path.isfile(p)), reverse=True)[:300]
+        selected = self._file_selected(quiet=True)
+        self.files_tree.delete(*self.files_tree.get_children())
+        self.files_paths = {}
+        for mtime, p in items:
+            size = os.path.getsize(p)
+            size_txt = f"{size / 1048576:.1f} MB" if size >= 1048576 else f"{max(1, size // 1024)} KB"
+            iid = self.files_tree.insert("", "end", values=(
+                os.path.basename(p), dt.datetime.fromtimestamp(mtime).strftime("%d.%m.%Y %H:%M"), size_txt))
+            self.files_paths[iid] = p
+            if p == selected:
+                self.files_tree.selection_set(iid)
+
+    def _file_selected(self, quiet=False):
+        sel = self.files_tree.selection() if hasattr(self, "files_tree") else ()
+        path = self.files_paths.get(sel[0]) if sel else None
+        if path is None and not quiet:
+            messagebox.showinfo(t("title.info", "Bilgi"), t("files.pick", "Önce listeden bir dosya seçin."))
+        return path
+
+    def _select_file(self, path):
+        for iid, p in self.files_paths.items():
+            if p == path:
+                self.files_tree.selection_set(iid)
+                self.files_tree.see(iid)
+
+    def _file_open(self):
+        path = self._file_selected()
+        if path and os.path.exists(path):
+            os.startfile(path)
+
+    def _file_reveal(self):
+        path = self._file_selected()
+        if path and os.path.exists(path):
+            subprocess.Popen(f'explorer /select,"{os.path.normpath(path)}"')
+
+    def _file_trim(self):
+        path = self._file_selected()
+        if not path:
+            return
+        if not path.lower().endswith(".mp4"):
+            messagebox.showinfo(t("title.info", "Bilgi"), t("files.mp4_only", "Bu işlem yalnızca MP4 kayıtlar içindir."))
+            return
+        if self.recorder is not None:
+            messagebox.showinfo(t("title.info", "Bilgi"), t("info.stop_first", "Kırpmadan önce kaydı durdurun."))
+            return
+        TrimWindow(self, path)
+
+    def _file_delete(self):
+        path = self._file_selected()
+        if not path:
+            return
+        if not messagebox.askyesno(t("title.confirm", "Onay"),
+                                   t("files.ask_delete", "'{name}' Geri Dönüşüm Kutusu'na taşınsın mı?").format(
+                                       name=os.path.basename(path))):
+            return
+        if send_to_recycle_bin(path):
+            forget_zoom_clicks(path)
+            self.status_var.set(t("files.deleted", "Geri Dönüşüm Kutusu'na taşındı: {name}").format(name=os.path.basename(path)))
+        else:
+            messagebox.showerror(t("title.error", "Hata"), t("files.delete_failed", "Dosya taşınamadı (açık olabilir)."))
+        self._refresh_files()
+
+    def _file_zoom(self):
+        path = self._file_selected()
+        if not path:
+            return
+        if self._zoom_job is not None:
+            messagebox.showinfo(t("title.info", "Bilgi"), t("zoom.busy", "Bir otomatik zoom işlemi zaten sürüyor."))
+            return
+        if not path.lower().endswith(".mp4"):
+            messagebox.showinfo(t("title.info", "Bilgi"), t("files.mp4_only", "Bu işlem yalnızca MP4 kayıtlar içindir."))
+            return
+        data = load_zoom_clicks(path)
+        if data is None:
+            messagebox.showinfo(t("title.info", "Bilgi"), t("zoom.no_data",
+                                "Bu dosya için tıklama bilgisi yok. Otomatik zoom yalnızca bu sürümle yapılan "
+                                "orijinal kayıtlarda kullanılabilir (düzenlenmiş dosyalarda değil)."))
+            return
+        if not data["clicks"]:
+            messagebox.showinfo(t("title.info", "Bilgi"), t("zoom.no_clicks", "Bu kayıtta tıklama yok; yakınlaştırılacak an bulunamadı."))
+            return
+        base, _ = os.path.splitext(path)
+        dst = f"{base}_zoom.mp4"
+        if os.path.exists(dst):
+            dst = f"{base}_zoom_{dt.datetime.now().strftime('%H%M%S')}.mp4"
+        job = {"progress": 0.0, "result": None, "error": None, "dst": dst}
+        quality = self.quality_var.get()  # Tk değişkeni yalnızca ana iş parçacığında okunur
+
+        def worker():
+            try:
+                job["result"] = build_auto_zoom(path, dst, data["clicks"], quality=quality,
+                                                progress=lambda p: job.__setitem__("progress", p))
+            except Exception as e:
+                job["error"] = e
+                if os.path.exists(dst):
+                    os.remove(dst)
+
+        job["thread"] = threading.Thread(target=worker, daemon=True)
+        self._zoom_job = job
+        job["thread"].start()
+        self._poll_zoom()
+
+    def _poll_zoom(self):
+        job = self._zoom_job
+        if job is None:
+            return
+        if job["thread"].is_alive():
+            self.status_var.set(t("zoom.progress", "Otomatik zoom hazırlanıyor: %{p}").format(p=int(job["progress"] * 100)))
+            self.after(300, self._poll_zoom)
+            return
+        self._zoom_job = None
+        if job["error"] is not None:
+            self.status_var.set(t("zoom.fail_status", "Otomatik zoom başarısız."))
+            messagebox.showerror(t("title.error", "Hata"), t("zoom.failed", "Otomatik zoom yapılamadı:\n{e}").format(e=job["error"]))
+            return
+        name = os.path.basename(job["dst"])
+        self.status_var.set(t("zoom.done", "Otomatik zoom kaydedildi: {name}").format(name=name))
+        self._refresh_files()
+        self._select_file(job["dst"])
+
     # ---------------------------------------------------------- göstergeler
     def _poll_meters(self):
         """Ses seviye çubuklarını ~12 kez/sn günceller."""
@@ -2516,6 +2945,8 @@ class App(tk.Tk):
             return
         copied = copy_image_to_clipboard(img)
         self.last_shot = path
+        if hasattr(self, "files_tree"):
+            self._refresh_files()
         msg = t("shot.saved", "Ekran görüntüsü kaydedildi: {name}").format(name=os.path.basename(path))
         if copied:
             msg += t("shot.copied", " (panoya kopyalandı)")
@@ -2555,6 +2986,12 @@ class App(tk.Tk):
         self.pause_btn.config(state="normal", text=t("btn.pause", "❚❚ Duraklat") + self._hk_suffix("pause"))
         self.status_var.set(t("status.recording", "Kaydediliyor → {name}  [{enc}]").format(name=name, enc=self.recorder.encoder))
         self.time_lbl.configure(foreground=THEME["accent"])  # kayıt sürerken sayaç kırmızı
+        if self.chrome_var.get():
+            try:
+                mon = self.monitors[self.mon_combo.current()]
+                self.chrome = RecordingChrome(self, self.recorder.grab_region, mon, draw_frame=self.region is not None)
+            except Exception:
+                self.chrome = None  # çerçeve/çubuk açılamazsa kayıt yine sürer
         self._tick()
 
     def toggle_pause(self):
@@ -2565,11 +3002,15 @@ class App(tk.Tk):
             self.pause_btn.config(text=t("btn.pause", "❚❚ Duraklat") + self._hk_suffix("pause"))
             self.status_var.set(t("status.recording_plain", "Kaydediliyor"))
             self.time_lbl.configure(foreground=THEME["accent"])
+            if self.chrome is not None:
+                self.chrome.set_paused(False)
         else:
             self.recorder.pause()
             self.pause_btn.config(text=t("btn.resume", "▶ Devam") + self._hk_suffix("pause"))
             self.status_var.set(t("status.paused", "Duraklatıldı"))
             self.time_lbl.configure(foreground=PAUSE_COLOR)
+            if self.chrome is not None:
+                self.chrome.set_paused(True)
 
     # ---------------------------------------------------------- güncelleme
     def _start_update_check(self):
@@ -2672,12 +3113,17 @@ class App(tk.Tk):
             return
         s = int(self.recorder.clock())
         self.time_var.set(f"{s // 3600:02d}:{(s % 3600) // 60:02d}:{s % 60:02d}")
+        if self.chrome is not None:
+            self.chrome.set_time(self.time_var.get())
         self.after(500, self._tick)
 
     def stop(self):
         if self.recorder is None:
             return
         self._close_draw()
+        if self.chrome is not None:
+            self.chrome.destroy()
+            self.chrome = None
         self.start_btn.config(state="disabled")
         self.pause_btn.config(state="disabled")
         self.status_var.set(t("status.preparing", "Dosya hazırlanıyor, lütfen bekleyin..."))
@@ -2687,6 +3133,11 @@ class App(tk.Tk):
         try:
             out = rec.stop(gains=gains)
             self.last_output = out
+            if rec.zoom_data is not None:
+                try:
+                    save_zoom_clicks(out, rec.zoom_data)
+                except Exception:
+                    pass  # zoom bilgisi kaydedilemese de kayıt geçerlidir
             self.status_var.set(t("status.saved", "Kaydedildi: {out}").format(out=out))
         except Exception as e:
             self.status_var.set(t("status.error", "Hata oluştu"))
@@ -2695,6 +3146,8 @@ class App(tk.Tk):
         self.pause_btn.config(text=t("btn.pause", "❚❚ Duraklat") + self._hk_suffix("pause"))
         self.time_var.set("00:00:00")
         self.time_lbl.configure(foreground=THEME["fg"])
+        if hasattr(self, "files_tree"):
+            self._refresh_files()
 
     # ----------------------------------------------------- genel kısayollar
     def _register_hotkeys(self):
@@ -2872,6 +3325,9 @@ class App(tk.Tk):
             self._quit_app()
 
     def _quit_app(self):
+        if self.chrome is not None:
+            self.chrome.destroy()
+            self.chrome = None
         if self._countdown is not None:
             self._cancel_countdown()
         if self.recorder is not None:

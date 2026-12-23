@@ -50,12 +50,13 @@ Ayarlar sekmelerde toplanmıştır:
 
 | Sekme | İçerik |
 |---|---|
-| **Kayıt** | Ekran, alan (bölge/tam ekran/pencere), FPS, kalite, klasör, 3 sn geri sayım |
+| **Kayıt** | Ekran, alan (bölge/tam ekran/pencere), FPS, kalite, klasör, 3 sn geri sayım, kayıt çerçevesi ve kontrol çubuğu |
 | **Ses** | Sistem sesi ve mikrofon: açma/kapama, canlı seviye, kazanç, karışık ses izi |
 | **Kamera** | Web kamerası seçimi, konum, boyut, şekil |
 | **Çizim ve fare** | Çizim aracı, renk, metin boyutu, çizgi kalınlığı, tıklama halkası, imleç, kısayol tuşları |
 | **Zamanlama** | Belirli saatte otomatik başlatma |
 | **Paylaşım** | Google Drive'a yükleme |
+| **Kayıtlar** | Son kayıtlar ve ekran görüntüleri: aç, klasörde göster, kırp, otomatik zoom, sil |
 | **Kısayollar** | Genel kısayolları değiştirme |
 | **Yardım** | Bu uygulamadaki özelliklerin kısa kullanım kılavuzu |
 
@@ -229,6 +230,29 @@ Kayıt bittikten sonra **✂ Kırp...** düğmesiyle açılan pencere bir düzen
 ## Ekran görüntüsü
 
 **📷 Görüntü** düğmesi ya da **Ctrl+Alt+S**, kayıt alanının (bölge, pencere veya ekran) PNG görüntüsünü kayıt klasörüne `ekran_<tarih>_<saat>.png` olarak kaydeder ve panoya kopyalar. Kayıt sürerken alınırsa ekrandaki çizimler de görüntüye eklenir.
+
+## Kayıt çerçevesi ve kontrol çubuğu
+
+**Kayıt** sekmesindeki **Kayıt sırasında çerçeve ve kontrol çubuğu göster** açıksa (varsayılan), kayıt sürerken:
+
+- Bölge ya da pencere kaydında kaydedilen alanın çevresinde ince kırmızı bir çerçeve görünür (tam ekranda çerçeve çizilmez).
+- Süreyi gösteren küçük bir çubuk çıkar: **❚❚ / ▶** duraklat/devam, **■** durdur, **🖍** çizim modu, **📷** ekran görüntüsü. Çubuk soldaki **⠿** tutamacından sürüklenir.
+
+Çerçeve ve çubuk kayda girmez ve tıklanınca klavye odağını almaz.
+
+## Kayıtlar sekmesi
+
+Kayıt klasöründeki kayıtlar (`kayit_...`), ekran görüntüleri (`ekran_...`) ve bunlardan üretilen dosyalar en yenisi üstte listelenir. Bir dosya seçip **Aç** (çift tık da açar), **Klasörde göster**, **Kırp...**, **🔍 Otomatik zoom** veya **Sil** kullanın. **Sil**, dosyayı Geri Dönüşüm Kutusu'na taşır; kalıcı silmez.
+
+## Otomatik zoom
+
+Kayıt sırasında yapılan tıklamalar saklanır. **Kayıtlar** sekmesinde bir kayıt seçip **🔍 Otomatik zoom**'a basınca `<ad>_zoom.mp4` adlı bir kopya üretilir:
+
+- Her tıklamadan hemen önce tıklanan noktaya yumuşakça 1,8 kat yakınlaşır, yaklaşık 1,5 saniye sonra geri uzaklaşır.
+- Art arda tıklamalarda görüntü tıklanan yerler arasında kayar.
+- Ses izleri aynen korunur, orijinal dosya değişmez. İşlem arka planda yapılır; ilerleme durum satırında görünür.
+
+Çizim modundaki ve kontrol çubuğundaki tıklamalar yakınlaştırmaz. Tıklama bilgisi yalnızca 1.7.0 ve sonrasıyla yapılan orijinal kayıtlarda vardır; kırpılmış veya birleştirilmiş dosyalarda kullanılamaz. Bilgi, uygulamanın veritabanında dosya yoluna göre tutulur; dosyayı başka klasöre taşırsanız zoom için kullanılamaz.
 
 ## Geri sayım
 
