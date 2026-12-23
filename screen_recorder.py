@@ -1448,6 +1448,34 @@ def build_edit(segments, dst, quality=DEFAULT_QUALITY):
     cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(prof["cpu"]), "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", prof["audio"], "-movflags", "+faststart", dst]
     subprocess.run(cmd, check=True, creationflags=CREATE_NO_WINDOW)
+    return W, H
+
+
+def edit_zoom_data(segments, W, H):
+    """Birleştirilmiş/kırpılmış çıktının otomatik zoom verisini, kaynak tıklamalarından üretir.
+
+    Her tıklama, parçası çıktıda başladığı andan itibaren aynı göreli zamanda kalır (parça ofseti eklenir),
+    koordinatları ise kaynak karesinden çıktı karesine ölçeklenir (build_edit ile aynı sığdırma ve ortalama).
+    Hiçbir kaynakta tıklama verisi yoksa None döner.
+    """
+    out = []
+    found = False
+    offset = 0.0
+    cache = {}
+    for src, s, e in segments:
+        if src not in cache:
+            cache[src] = load_zoom_clicks(src)
+        data = cache[src]
+        if data is not None:
+            found = True
+            w, h = data["w"], data["h"]
+            k = min(W / w, H / h)
+            ox, oy = (W - w * k) / 2, (H - h * k) / 2
+            for t_, x, y in data["clicks"]:
+                if s <= t_ < e:
+                    out.append((round(offset + (t_ - s), 3), round(x * k + ox, 1), round(y * k + oy, 1)))
+        offset += e - s
+    return {"w": W, "h": H, "clicks": sorted(out)} if found else None
 
 
 class TrimWindow(tk.Toplevel):
@@ -1593,8 +1621,14 @@ class TrimWindow(tk.Toplevel):
         self.config(cursor="watch")
         self.update()
         try:
-            build_edit(list(self.segments), dst,
-                       quality="Küçük" if self.small_var.get() else DEFAULT_QUALITY)
+            W, H = build_edit(list(self.segments), dst,
+                              quality="Küçük" if self.small_var.get() else DEFAULT_QUALITY)
+            zd = edit_zoom_data(list(self.segments), W, H)
+            if zd is not None:
+                try:
+                    save_zoom_clicks(dst, zd)  # düzenlenmiş dosyada da otomatik zoom çalışsın
+                except Exception:
+                    pass  # zoom bilgisi kaydedilemese de düzenlenmiş kayıt geçerlidir
             messagebox.showinfo(t("title.ok", "Tamam"), t("trim.saved", "Düzenlenmiş kayıt kaydedildi:\n{dst}").format(dst=dst), parent=self)
         except Exception as e:
             messagebox.showerror(t("title.error", "Hata"), t("trim.failed", "Düzenleme başarısız:\n{e}").format(e=e), parent=self)
