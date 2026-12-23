@@ -149,6 +149,79 @@ def save_hotkeys(hk):
 
 
 
+class HotkeyThread:
+    """Genel kısayolları kendi ileti döngüsü olan ayrı bir iş parçacığında kaydeder ve dinler.
+
+    WM_HOTKEY, kısayolu kaydeden iş parçacığına gönderilir. Kayıt Tk'nin iş parçacığında yapılırsa
+    Tk'nin ileti döngüsü bu iletiyi alıp atabilir ve kısayol tepki vermez. Bu yüzden kayıt ve
+    dinleme burada yapılır; basılan kısayolların kimlikleri `events` kuyruğuyla ana iş parçacığına iletilir.
+    """
+
+    WM_APP_CMD = 0x8001  # WM_APP + 1: kuyruktaki komutu işle
+
+    def __init__(self):
+        self.events = queue.Queue()  # basılan kısayol kimlikleri
+        self._requests = queue.Queue()
+        self._ready = threading.Event()
+        self._tid = None
+        self._u = ctypes.WinDLL("user32")
+        self._u.RegisterHotKey.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_uint, ctypes.c_uint]
+        self._u.UnregisterHotKey.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        self._u.GetMessageW.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint]
+        self._u.PeekMessageW.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint, ctypes.c_uint]
+        self._u.PostThreadMessageW.argtypes = [ctypes.c_uint, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+        threading.Thread(target=self._run, daemon=True, name="hotkeys").start()
+        self._ready.wait(5)
+
+    def _run(self):
+        msg = ctypes.wintypes.MSG()
+        # İleti kuyruğu ilk Peek çağrısıyla oluşur; ardından komut göndermek güvenlidir.
+        self._u.PeekMessageW(ctypes.byref(msg), None, 0, 0, 0)
+        self._tid = ctypes.windll.kernel32.GetCurrentThreadId()
+        self._ready.set()
+        while self._u.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+            if msg.message == WM_HOTKEY:
+                self.events.put(int(msg.wParam))
+            elif msg.message == self.WM_APP_CMD:
+                while True:
+                    try:
+                        kind, arg, box, done = self._requests.get_nowait()
+                    except queue.Empty:
+                        break
+                    box.append(self._handle(kind, arg))
+                    done.set()
+                    if kind == "quit":
+                        return
+
+    def _handle(self, kind, arg):
+        for hk_id in HOTKEY_IDS.values():
+            self._u.UnregisterHotKey(None, hk_id)
+        if kind != "apply":
+            return []
+        return [action for action, spec in arg.items()
+                if not self._u.RegisterHotKey(None, HOTKEY_IDS[action], hotkey_mod_bits(spec["mods"]),
+                                              hotkey_vk(spec["key"]))]
+
+    def _call(self, kind, arg=None):
+        if self._tid is None:
+            return list(arg or [])
+        box, done = [], threading.Event()
+        self._requests.put((kind, arg, box, done))
+        self._u.PostThreadMessageW(self._tid, self.WM_APP_CMD, 0, 0)
+        done.wait(3)
+        return box[0] if box else list(arg or [])
+
+    def apply(self, hotkeys):
+        """Kısayolları yeniden kaydeder; kaydedilemeyen işlemlerin adlarını döndürür."""
+        return self._call("apply", {a: dict(s) for a, s in hotkeys.items()})
+
+    def off(self):
+        self._call("off")
+
+    def stop(self):
+        self._call("quit")
+
+
 WDA_EXCLUDEFROMCAPTURE = 0x11  # pencere ekran yakalamasına girmez (Windows 10 2004+)
 # Çizgi renkleri: ad -> (Tk renk kodu, OpenCV BGR)
 DRAW_COLORS = {
@@ -159,7 +232,7 @@ DRAW_COLORS = {
     "Beyaz": ("#ffffff", (255, 255, 255)),
 }
 DEFAULT_COLOR = "Kırmızı"
-APP_VERSION = "1.6.0"  # kurulum dosyası adı ve pencere başlığı bu değeri kullanır
+APP_VERSION = "1.6.1"  # kurulum dosyası adı ve pencere başlığı bu değeri kullanır
 STROKE_WIDTHS = {"İnce": 2, "Orta": 4, "Kalın": 8}  # çizgi kalınlıkları (piksel)
 DEFAULT_STROKE = "Orta"
 
@@ -2628,20 +2701,15 @@ class App(tk.Tk):
         """Windows RegisterHotKey: uygulama odakta değilken de kısayollar çalışır."""
         if sys.platform != "win32":
             return
-        self._hotkey_user32 = ctypes.windll.user32
+        self._hk_thread = HotkeyThread()
         self._apply_hotkeys()
         self._poll_hotkeys()
 
     def _apply_hotkeys(self):
         """Kayıtlı kısayolları yeniden kaydeder; kaydedilemeyen işlemlerin adlarını döndürür."""
-        u = self._hotkey_user32
-        for action in HOTKEY_IDS:
-            u.UnregisterHotKey(None, HOTKEY_IDS[action])
-        failed = []
-        for action, spec in self.hotkeys.items():
-            if not u.RegisterHotKey(None, HOTKEY_IDS[action], hotkey_mod_bits(spec["mods"]), hotkey_vk(spec["key"])):
-                failed.append(action)
-        return failed
+        if getattr(self, "_hk_thread", None) is None:
+            return []
+        return self._hk_thread.apply(self.hotkeys)
 
     def _hk_suffix(self, action):
         return f" ({hotkey_text(self.hotkeys[action])})"
@@ -2683,8 +2751,8 @@ class App(tk.Tk):
         self.bind("<KeyPress>", self._hk_key)
 
     def _apply_hotkeys_off(self):
-        for action in HOTKEY_IDS:
-            self._hotkey_user32.UnregisterHotKey(None, HOTKEY_IDS[action])
+        if getattr(self, "_hk_thread", None) is not None:
+            self._hk_thread.off()
 
     def _hk_end(self, message):
         self.unbind("<KeyPress>")
@@ -2743,27 +2811,20 @@ class App(tk.Tk):
         self.hk_msg.set(t("hk.reset_done", "Varsayılan kısayollar geri yüklendi."))
 
     def _poll_hotkeys(self):
-        from ctypes import wintypes
-
-        class MSG(ctypes.Structure):
-            _fields_ = [("hwnd", wintypes.HWND), ("message", wintypes.UINT),
-                        ("wParam", wintypes.WPARAM), ("lParam", wintypes.LPARAM),
-                        ("time", wintypes.DWORD), ("pt", wintypes.POINT)]
-
-        msg = MSG()
-        # Yalnızca WM_HOTKEY mesajlarını çeker; Tk'nin kendi mesajlarına dokunmaz.
-        while self._hotkey_user32.PeekMessageW(ctypes.byref(msg), None, WM_HOTKEY, WM_HOTKEY, PM_REMOVE):
-            if msg.wParam == HOTKEY_START_STOP:
-                self.toggle_record()
-            elif msg.wParam == HOTKEY_PAUSE:
-                self.toggle_pause()
-            elif msg.wParam == HOTKEY_DRAW:
-                self.toggle_draw()
-            elif msg.wParam == HOTKEY_CLEAR:
-                self.clear_drawings()
-            elif msg.wParam == HOTKEY_SHOT:
-                self.take_screenshot()
-        self.after(100, self._poll_hotkeys)
+        """Kısayol iş parçacığından gelen basışları ana (Tk) iş parçacığında işler."""
+        if getattr(self, "_hk_thread", None) is None:
+            return  # uygulama kapanıyor
+        actions = {HOTKEY_START_STOP: self.toggle_record, HOTKEY_PAUSE: self.toggle_pause,
+                   HOTKEY_DRAW: self.toggle_draw, HOTKEY_CLEAR: self.clear_drawings,
+                   HOTKEY_SHOT: self.take_screenshot}
+        while True:
+            try:
+                hk_id = self._hk_thread.events.get_nowait()
+            except queue.Empty:
+                break
+            if hk_id in actions:
+                actions[hk_id]()
+        self.after(50, self._poll_hotkeys)
 
     # --------------------------------------------------------- sistem tepsisi
     def _setup_tray(self):
@@ -2815,9 +2876,9 @@ class App(tk.Tk):
             self._cancel_countdown()
         if self.recorder is not None:
             self.stop()
-        if sys.platform == "win32":
-            for hk in HOTKEY_IDS.values():
-                self._hotkey_user32.UnregisterHotKey(None, hk)
+        if getattr(self, "_hk_thread", None) is not None:
+            self._hk_thread.stop()
+            self._hk_thread = None
         if self.tray is not None:
             self.tray.stop()
             self.tray = None

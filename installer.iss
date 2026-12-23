@@ -1,4 +1,4 @@
-﻿; Ekran + Ses Kaydedici - Inno Setup kurulum betiği
+﻿; FeeScreenRec - Inno Setup kurulum betiği
 ; Derleme: build.ps1 çalıştırılır (APP_VERSION değerini screen_recorder.py'den okur).
 
 #define AppName "FeeScreenRec"
@@ -20,8 +20,11 @@ ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=dist
 OutputBaseFilename=FeeScreenRec-Setup-{#AppVersion}
 SetupIconFile=assets\icon.ico
-Compression=lzma2
+Compression=lzma2/ultra64
 SolidCompression=yes
+LZMAUseSeparateProcess=yes
+; Güncellemede çalışan uygulama kapatılır; dosyalar kullanımda kalmaz.
+CloseApplications=force
 WizardStyle=modern
 UninstallDisplayIcon={app}\screen_recorder.exe
 UninstallDisplayName={#AppName}
@@ -33,8 +36,12 @@ Name: "turkish"; MessagesFile: "compiler:Languages\Turkish.isl"
 [Tasks]
 Name: "desktopicon"; Description: "Masaüstü simgesi oluştur"; GroupDescription: "Ek simgeler:"; Flags: unchecked
 
+[InstallDelete]
+; Önceki sürümün kütüphane klasörü temizlenir; eski dosyalar yenileriyle karışmaz.
+Type: filesandordirs; Name: "{app}\_internal"
+
 [Files]
-Source: "dist\screen_recorder.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "dist\screen_recorder\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "README.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]

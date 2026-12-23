@@ -1,4 +1,4 @@
-﻿# Ekran + Ses Kaydedici: EXE ve kurulum dosyasını derler, SHA-256 özetini yazar.
+﻿# FeeScreenRec: uygulama klasörünü ve kurulum dosyasını derler, SHA-256 özetini yazar.
 # Kullanım (proje klasöründe):  powershell -ExecutionPolicy Bypass -File .\build.ps1
 #
 # İsteğe bağlı imzalama: SIGN_CMD ortam değişkenine imzalama komutu verilirse
@@ -24,11 +24,25 @@ function Invoke-Sign($file) {
     }
 }
 
-# 1) EXE (PyInstaller)
-python -m PyInstaller --noconfirm --onefile --windowed --name screen_recorder `
+# 1) Uygulama klasörü (PyInstaller, tek klasör): açılışta geçici klasöre açma olmadığı için hızlı başlar
+#    ve kurulum programı ham dosyaları daha iyi sıkıştırır.
+python -m PyInstaller --noconfirm --onedir --windowed --name screen_recorder `
     --distpath dist --workpath build --specpath build --add-data "$root\lang;lang" --add-data "$root\assets;assets" --icon "$root\assets\icon.ico" screen_recorder.py
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller başarısız." }
-$exe = Join-Path $root "dist\screen_recorder.exe"
+$appdir = Join-Path $root "dist\screen_recorder"
+$internal = Join-Path $appdir "_internal"
+
+# Kullanılmayan büyük dosyalar paketten çıkarılır:
+# - Google API: 600'ü aşkın servis tanımından yalnızca Drive v3 kullanılır (~110 MB).
+# - OpenCV'nin kendi ffmpeg eklentisi: kamera DirectShow ile açılır, kodlama ayrı ffmpeg ile yapılır (~40 MB).
+$docs = Join-Path $internal "googleapiclient\discovery_cache\documents"
+if (Test-Path $docs) {
+    Get-ChildItem $docs -File | Where-Object { $_.Name -ne "drive.v3.json" } | Remove-Item -Force
+    if (-not (Test-Path (Join-Path $docs "drive.v3.json"))) { throw "drive.v3.json bulunamadı." }
+}
+Get-ChildItem (Join-Path $internal "cv2") -Filter "opencv_videoio_ffmpeg*.dll" -ErrorAction SilentlyContinue | Remove-Item -Force
+
+$exe = Join-Path $appdir "screen_recorder.exe"
 Invoke-Sign $exe
 
 # 2) Kurulum dosyası (Inno Setup 6)

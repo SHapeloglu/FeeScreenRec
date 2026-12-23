@@ -287,7 +287,7 @@ python screen_recorder.py
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-Betik EXE'yi derler (`dist\screen_recorder.exe`), kurulum dosyasını üretir (`dist\FeeScreenRec-Setup-<sürüm>.exe`) ve SHA-256 özetini `.sha256` dosyasına yazar. Sürüm numarası `screen_recorder.py` içindeki `APP_VERSION` sabitinden gelir.
+Betik uygulamayı tek klasör olarak derler (`dist\screen_recorder\`; hızlı açılır), kullanılmayan büyük dosyaları (Drive v3 dışındaki Google API tanımları, OpenCV'nin ffmpeg eklentisi) çıkarır, kurulum dosyasını üretir (`dist\FeeScreenRec-Setup-<sürüm>.exe`) ve SHA-256 özetini `.sha256` dosyasına yazar. Sürüm numarası `screen_recorder.py` içindeki `APP_VERSION` sabitinden gelir.
 
 - `SIGN_CMD` ortam değişkeni verilirse EXE ve kurulum dosyası imzalanır (ayrıntı `build.ps1` başındadır).
 - `UPDATE_BASE_URL` verilirse güncelleme bilgi dosyası (`latest.json`) üretilir.
@@ -300,10 +300,10 @@ Betik EXE'yi derler (`dist\screen_recorder.exe`), kurulum dosyasını üretir (`
 
 ```powershell
 pip install pyinstaller
-pyinstaller --onefile --windowed --name screen_recorder --add-data "lang;lang" screen_recorder.py
+pyinstaller --onedir --windowed --name screen_recorder --add-data "lang;lang" --add-data "assets;assets" --icon assets\icon.ico screen_recorder.py
 ```
 
-`--add-data` bayrağı çeviri dosyalarını EXE'ye ekler; bu olmadan İngilizce dil seçeneği çalışmaz. Çıktı yaklaşık 145 MB'tır; ffmpeg ve OpenCV dahil olduğu için büyüktür.
+`--add-data` bayrakları çeviri dosyalarını ve ikonu pakete ekler; bunlar olmadan İngilizce dil seçeneği çalışmaz. Uygulama `dist\screen_recorder\screen_recorder.exe` ile açılır; klasörün tamamı birlikte taşınmalıdır. `build.ps1` ile derlenen kurulum dosyası yaklaşık 75 MB'tır (ffmpeg ve OpenCV dahil).
 
 ## Sınırlar ve bilinenler
 
