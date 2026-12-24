@@ -220,5 +220,10 @@
   "fx.badtime": "Start must be before end.",
   "fx.bad_box": "For blur, w and h must be at least 2 pixels.",
   "fx.need_text": "Enter text for a text effect.",
-  "fx.bad_arrow": "An arrow's start and tip must be different points."
+  "fx.bad_arrow": "An arrow's start and tip must be different points.",
+  "card.area": "Capture area",
+  "card.settings": "Video and recording settings",
+  "mode.full.desc": "Records the whole screen",
+  "mode.window.desc": "Records the selected app",
+  "mode.region.desc": "Select an area of the screen"
 }

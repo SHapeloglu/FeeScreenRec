@@ -1061,6 +1061,16 @@ def apply_theme(root):
         ("cb.indicator", {"side": "left", "sticky": ""}),
         ("Checkbutton.focus", {"side": "left", "sticky": "w", "children": [
             ("Checkbutton.label", {"sticky": "nswe"})]})]})])
+    s.configure("Bar.TLabel", background=T["side"], foreground=T["muted"])
+    s.configure("Dock.Time.TLabel", background=T["side"], foreground=T["fg"], font=("Consolas", 14, "bold"))
+    s.configure("Dock.Muted.TLabel", background=T["side"], foreground=T["muted"], font=("Segoe UI", 9))
+    s.configure("Card.TFrame", background=T["panel"])
+    s.configure("Card.TLabel", background=T["panel"], foreground=T["fg"])
+    s.configure("Card.Title.TLabel", background=T["panel"], foreground=T["fg"], font=("Segoe UI", 11, "bold"))
+    s.configure("Card.TCheckbutton", background=T["panel"], foreground=T["fg"])
+    s.configure("Mode.TButton", background=T["field"], foreground=T["fg"], bordercolor=T["border_soft"],
+                padding=(12, 9), anchor="w")
+    s.map("Mode.TButton", background=[("active", T["nav_hover"])], bordercolor=[("active", T["accent"])])
     root.option_add("*TCombobox*Listbox.selectBackground", T["sel"])
     root.option_add("*TCombobox*Listbox.selectForeground", T["fg"])
 
@@ -2729,35 +2739,38 @@ Açıksa, Ctrl / Alt / Win ile basılan tuşlar ile Enter, Esc, F1–F12 gibi ö
 ]
 
 
-class SideNotebook(tk.Frame):
-    """Sol dikey menülü sekme alanı (ttk.Notebook yerine).
+class TopNotebook(tk.Frame):
+    """Üstte yatay sekme çubuğu (ttk.Notebook yerine).
 
-    add(frame, text=..., icon=...) ile sayfa eklenir; sayfalar .content içinde yaşar. select() seçili sayfanın
-    yolunu döndürür ve sekme değişince <<NotebookTabChanged>> olayı üretilir (ttk.Notebook ile aynı kullanım).
+    add(frame, text=..., icon=...) ile sayfa eklenir; sayfalar .content içinde yaşar. Sekme değişince
+    <<NotebookTabChanged>> olayı üretilir ve select() seçili sayfanın yolunu döndürür. bar, sağ tarafa ek
+    öğe (dil seçimi gibi) koymak için kullanılır.
     """
 
     def __init__(self, master):
         T = THEME
         super().__init__(master, bg=T["bg"])
-        self._nav = tk.Frame(self, bg=T["side"], width=190)
-        self._nav.pack(side="left", fill="y")
-        self._nav.pack_propagate(False)
-        # Sabit içerik boyutu: sayfa değişince pencere boyutu zıplamaz (varsayılan yaklaşık 860x580)
-        self.content = tk.Frame(self, bg=T["bg"], width=610, height=370)
-        self.content.pack(side="left", fill="both", expand=True, padx=(12, 0))
+        self.bar = tk.Frame(self, bg=T["side"])
+        self.bar.pack(side="top", fill="x")
+        tk.Frame(self, bg=T["border_soft"], height=1).pack(side="top", fill="x")
+        self._tabs = tk.Frame(self.bar, bg=T["side"])
+        self._tabs.pack(side="left", fill="y", padx=(12, 0))
+        # Sabit içerik boyutu: sayfa değişince pencere boyutu zıplamaz
+        self.content = tk.Frame(self, bg=T["bg"], width=928, height=400)
+        self.content.pack(side="top", fill="both", expand=True, padx=16, pady=12)
         self.content.pack_propagate(False)
         self._pages = []  # {"frame", "row", "bar", "lbl"}
         self._current = None
 
     def add(self, frame, text="", icon=""):
         T = THEME
-        row = tk.Frame(self._nav, bg=T["side"], cursor="hand2")
-        row.pack(fill="x")
-        bar = tk.Frame(row, width=3, bg=T["side"])
-        bar.pack(side="left", fill="y")
-        label = tk.Label(row, text=(icon + "   " if icon else "") + text, anchor="w", bg=T["side"], fg=T["muted"],
-                         font=("Segoe UI", 10), padx=12, pady=9, cursor="hand2")
-        label.pack(side="left", fill="x", expand=True)
+        row = tk.Frame(self._tabs, bg=T["side"], cursor="hand2")
+        row.pack(side="left", fill="y")
+        label = tk.Label(row, text=(icon + "  " if icon else "") + text, bg=T["side"], fg=T["muted"],
+                         font=("Segoe UI", 10), padx=7, pady=11, cursor="hand2")
+        label.pack(side="top")
+        bar = tk.Frame(row, height=3, bg=T["side"])
+        bar.pack(side="bottom", fill="x")
         page = {"frame": frame, "row": row, "bar": bar, "lbl": label}
         self._pages.append(page)
         for w in (row, label, bar):
@@ -2771,8 +2784,8 @@ class SideNotebook(tk.Frame):
         if page["frame"] is self._current:
             return
         color = THEME["nav_hover"] if on else THEME["side"]
-        for w in (page["row"], page["bar"], page["lbl"]):
-            w.configure(bg=color)
+        page["row"].configure(bg=color)
+        page["lbl"].configure(bg=color)
 
     def _activate(self, page):
         if page["frame"] is self._current:
@@ -2782,15 +2795,18 @@ class SideNotebook(tk.Frame):
             selected = p is page
             p["frame"].pack_forget()
             p["bar"].configure(bg=T["accent"] if selected else T["side"])
-            p["lbl"].configure(fg=T["fg"] if selected else T["muted"], bg=T["sel"] if selected else T["side"],
+            p["lbl"].configure(fg=T["fg"] if selected else T["muted"], bg=T["side"],
                                font=("Segoe UI", 10, "bold") if selected else ("Segoe UI", 10))
-            p["row"].configure(bg=T["sel"] if selected else T["side"])
+            p["row"].configure(bg=T["side"])
         page["frame"].pack(in_=self.content, fill="both", expand=True)
         self._current = page["frame"]
         self.event_generate("<<NotebookTabChanged>>")
 
     def select(self):
         return str(self._current) if self._current is not None else ""
+
+
+SideNotebook = TopNotebook  # eski ad (test betikleri için)
 
 
 def build_help_tab(frame):
@@ -2897,6 +2913,8 @@ class App(tk.Tk):
         self._tray_state = None
 
         self._build_ui()
+        self.geometry("960x580")
+        self.minsize(860, 520)
         self.after(150, lambda: _dark_titlebar(self))  # pencere oluştuktan sonra koyu başlık çubuğu
         self._register_hotkeys()
         self._setup_tray()
@@ -2904,31 +2922,42 @@ class App(tk.Tk):
         self._poll_tray()
         self.protocol("WM_DELETE_WINDOW", self._on_window_close)
 
+    def _card(self, parent):
+        """Kayıt sekmesindeki kart: 1px kenarlıklı, panel zeminli çerçeve. (dış çerçeve, iç alan) döndürür."""
+        outer = tk.Frame(parent, bg=THEME["border_soft"])
+        inner = ttk.Frame(outer, style="Card.TFrame", padding=(16, 14))
+        inner.pack(fill="both", expand=True, padx=1, pady=1)
+        return outer, inner
+
     def _build_ui(self):
         pad = {"padx": 8, "pady": 4}
-        root = ttk.Frame(self, padding=(12, 10, 12, 10))
+        T = THEME
+        root = ttk.Frame(self)
         root.pack(fill="both", expand=True)
 
-        # Üst bölüm: süre, durum ve ana kayıt düğmeleri her sekmede görünür.
-        self.time_lbl = ttk.Label(root, textvariable=self.time_var, font=("Segoe UI", 28, "bold"),
-                                  anchor="center")
-        self.time_lbl.pack(fill="x")
-        ttk.Label(root, textvariable=self.status_var, anchor="center", style="Muted.TLabel").pack(fill="x", pady=(0, 8))
-        btns = ttk.Frame(root)
-        btns.pack(pady=(0, 10))
-        self.start_btn = ttk.Button(btns, text=t("btn.start", "● Kaydı Başlat") + self._hk_suffix("start"), width=22,
+        # Alt kayıt dock'u: kayıt düğmeleri, süre, ikincil işlemler ve durum her sekmede görünür.
+        tk.Frame(root, bg=T["border_soft"], height=1).pack(side="bottom", fill="x")
+        dock = tk.Frame(root, bg=T["side"])
+        dock.pack(side="bottom", fill="x")
+        status_row = tk.Frame(dock, bg=T["side"])
+        status_row.pack(fill="x", padx=16, pady=(8, 0))
+        ttk.Label(status_row, textvariable=self.status_var, style="Dock.Muted.TLabel").pack(side="left")
+        dock_in = tk.Frame(dock, bg=T["side"])
+        dock_in.pack(fill="x", padx=16, pady=(6, 10))
+        self.start_btn = ttk.Button(dock_in, text=t("btn.start", "● Kaydı Başlat") + self._hk_suffix("start"),
                                     command=self.toggle_record, style="Accent.TButton")
-        self.start_btn.pack(side="left", padx=4, ipady=6)
-        self.pause_btn = ttk.Button(btns, text=t("btn.pause", "❚❚ Duraklat") + self._hk_suffix("pause"), width=16,
+        self.start_btn.pack(side="left", ipady=6)
+        self.pause_btn = ttk.Button(dock_in, text=t("btn.pause", "❚❚ Duraklat") + self._hk_suffix("pause"),
                                     command=self.toggle_pause, state="disabled")
-        self.pause_btn.pack(side="left", padx=4)
-        ttk.Button(btns, text=t("btn.edit", "✂ Kırp..."), width=10, command=self._open_trim).pack(side="left", padx=4)
-        ttk.Button(btns, text=t("btn.reveal", "📂 Gezgin'de göster"),
-                   command=self._reveal_last).pack(side="left", padx=4)
-        ttk.Button(btns, text=t("btn.shot", "📷 Görüntü"),
-                   command=self.take_screenshot).pack(side="left", padx=4)
+        self.pause_btn.pack(side="left", padx=(8, 0))
+        tk.Label(dock_in, text="●", bg=T["side"], fg=T["accent"], font=("Segoe UI", 11)).pack(side="left", padx=(18, 6))
+        self.time_lbl = ttk.Label(dock_in, textvariable=self.time_var, style="Dock.Time.TLabel")
+        self.time_lbl.pack(side="left")
+        ttk.Button(dock_in, text=t("btn.shot", "📷 Görüntü"), command=self.take_screenshot).pack(side="right", padx=(6, 0))
+        ttk.Button(dock_in, text=t("btn.reveal", "📂 Gezgin'de göster"), command=self._reveal_last).pack(side="right", padx=(6, 0))
+        ttk.Button(dock_in, text=t("btn.edit", "✂ Kırp..."), width=10, command=self._open_trim).pack(side="right", padx=(6, 0))
 
-        nb = SideNotebook(root)
+        nb = TopNotebook(root)
         nb.pack(fill="both", expand=True)
         tab_icons = {"tab.record": "●", "tab.audio": "♪", "tab.camera": "◉", "tab.draw": "✎",
                      "tab.schedule": "◷", "tab.share": "↗", "tab.files": "▤", "tab.hotkeys": "⌨", "tab.help": "?"}
@@ -2938,42 +2967,56 @@ class App(tk.Tk):
             nb.add(frame, text=t(key, default), icon=tab_icons.get(key, ""))
             return frame
 
-        # --- Kayıt: ekran, alan, kalite, klasör
+        # --- Kayıt: iki kart. Sol: yakalama alanı (mod düğmeleri). Sağ: video ve kayıt ayarları.
         rec = tab("tab.record", "Kayıt")
-        ttk.Label(rec, text=t("lbl.screen", "Ekran:")).grid(row=0, column=0, sticky="w", **pad)
+        rec.columnconfigure(0, weight=1, uniform="cards")
+        rec.columnconfigure(1, weight=1, uniform="cards")
+        rec.rowconfigure(0, weight=1)
+
+        area_outer, area = self._card(rec)
+        area_outer.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+        ttk.Label(area, text=t("card.area", "Yakalama Alanı"), style="Card.Title.TLabel").grid(
+            row=0, column=0, columnspan=3, sticky="w", pady=(0, 10))
+        ttk.Label(area, text=t("lbl.screen", "Ekran:"), style="Card.TLabel").grid(row=1, column=0, sticky="w", pady=3)
         names = [f"Ekran {i} ({m['width']}x{m['height']})"
                  for i, m in enumerate(self.monitors, start=1)]
-        self.mon_combo = ttk.Combobox(rec, values=names, state="readonly", width=30)
+        self.mon_combo = ttk.Combobox(area, values=names, state="readonly", width=24)
         self.mon_combo.current(0)
-        self.mon_combo.grid(row=0, column=1, columnspan=2, sticky="w", **pad)
+        self.mon_combo.grid(row=1, column=1, columnspan=2, sticky="w", pady=3)
+        ttk.Label(area, text=t("lbl.area", "Alan:"), style="Card.TLabel").grid(row=2, column=0, sticky="w", pady=3)
+        ttk.Label(area, textvariable=self.region_var, style="Card.TLabel").grid(
+            row=2, column=1, columnspan=2, sticky="w", pady=3)
+        modes = ttk.Frame(area, style="Card.TFrame")
+        modes.grid(row=3, column=0, columnspan=3, sticky="ew", pady=(12, 0))
+        modes.columnconfigure(0, weight=1)
+        for i, (icon, title, desc, cmd) in enumerate((
+                ("▣", t("btn.fullscreen", "Tam ekran"), t("mode.full.desc", "Bütün ekranı kaydeder"), self._reset_region),
+                ("▭", t("btn.window", "Pencere"), t("mode.window.desc", "Seçilen uygulamayı kaydeder"), self._pick_window),
+                ("▦", t("btn.select_area", "Bölge seç"), t("mode.region.desc", "Ekranın bir alanını seç"), self._pick_region))):
+            ttk.Button(modes, text=f"{icon}   {title}  ·  {desc}", style="Mode.TButton", command=cmd).grid(
+                row=i, column=0, sticky="ew", pady=(0 if i == 0 else 6, 0))
 
-        ttk.Label(rec, text=t("lbl.area", "Alan:")).grid(row=1, column=0, sticky="w", **pad)
-        ttk.Label(rec, textvariable=self.region_var, width=22).grid(row=1, column=1, sticky="w", **pad)
-        region_btns = ttk.Frame(rec)
-        region_btns.grid(row=2, column=1, columnspan=2, sticky="w", **pad)
-        ttk.Button(region_btns, text=t("btn.select_area", "Bölge seç"), command=self._pick_region).pack(side="left")
-        ttk.Button(region_btns, text=t("btn.fullscreen", "Tam ekran"), command=self._reset_region).pack(side="left", padx=4)
-        ttk.Button(region_btns, text=t("btn.window", "Pencere"), command=self._pick_window).pack(side="left", padx=4)
-
-        ttk.Label(rec, text=t("lbl.fps", "FPS:")).grid(row=3, column=0, sticky="w", **pad)
-        fps_box = ttk.Frame(rec)
-        fps_box.grid(row=3, column=1, columnspan=2, sticky="w", **pad)
-        ttk.Combobox(fps_box, textvariable=self.fps_var, values=["15", "24", "30", "60"],
-                     width=6, state="readonly").pack(side="left")
-        ttk.Label(fps_box, text=t("lbl.quality", "Kalite:")).pack(side="left", padx=(12, 4))
-        ttk.Combobox(fps_box, textvariable=self.quality_var, values=list(QUALITY_PROFILES),
-                     width=9, state="readonly").pack(side="left")
-
-        ttk.Label(rec, text=t("lbl.folder", "Klasör:")).grid(row=4, column=0, sticky="w", **pad)
-        ttk.Entry(rec, textvariable=self.out_dir, width=30).grid(row=4, column=1, sticky="w", **pad)
-        ttk.Button(rec, text=t("btn.browse", "Seç..."), command=self._pick_dir).grid(row=4, column=2, sticky="w", **pad)
-        ttk.Checkbutton(rec, text=t("chk.countdown", "Başlamadan önce 3 sn geri say"), variable=self.countdown_var,
+        set_outer, sets = self._card(rec)
+        set_outer.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
+        ttk.Label(sets, text=t("card.settings", "Video ve Kayıt Ayarları"), style="Card.Title.TLabel").grid(
+            row=0, column=0, columnspan=4, sticky="w", pady=(0, 10))
+        ttk.Label(sets, text=t("lbl.fps", "FPS:"), style="Card.TLabel").grid(row=1, column=0, sticky="w", pady=3)
+        ttk.Combobox(sets, textvariable=self.fps_var, values=["15", "24", "30", "60"],
+                     width=6, state="readonly").grid(row=1, column=1, sticky="w", padx=(6, 14), pady=3)
+        ttk.Label(sets, text=t("lbl.quality", "Kalite:"), style="Card.TLabel").grid(row=1, column=2, sticky="w", pady=3)
+        ttk.Combobox(sets, textvariable=self.quality_var, values=list(QUALITY_PROFILES),
+                     width=9, state="readonly").grid(row=1, column=3, sticky="w", padx=(6, 0), pady=3)
+        ttk.Label(sets, text=t("lbl.folder", "Klasör:"), style="Card.TLabel").grid(row=2, column=0, sticky="w", pady=3)
+        ttk.Entry(sets, textvariable=self.out_dir, width=24).grid(row=2, column=1, columnspan=2, sticky="ew", padx=6, pady=3)
+        ttk.Button(sets, text=t("btn.browse", "Seç..."), command=self._pick_dir).grid(row=2, column=3, sticky="w", pady=3)
+        ttk.Checkbutton(sets, text=t("chk.countdown", "Başlamadan önce 3 sn geri say"), variable=self.countdown_var,
+                        style="Card.TCheckbutton",
                         command=lambda: set_setting("countdown", "1" if self.countdown_var.get() else "0")).grid(
-            row=5, column=0, columnspan=3, sticky="w", padx=4, pady=(10, 0))
-        ttk.Checkbutton(rec, text=t("chk.chrome", "Kayıt sırasında çerçeve ve kontrol çubuğu göster"),
-                        variable=self.chrome_var,
+            row=3, column=0, columnspan=4, sticky="w", pady=(12, 0))
+        ttk.Checkbutton(sets, text=t("chk.chrome", "Kayıt sırasında çerçeve ve kontrol çubuğu göster"),
+                        variable=self.chrome_var, style="Card.TCheckbutton",
                         command=lambda: set_setting("rec_chrome", "1" if self.chrome_var.get() else "0")).grid(
-            row=6, column=0, columnspan=3, sticky="w", padx=4, pady=(2, 0))
+            row=4, column=0, columnspan=4, sticky="w", pady=(4, 0))
 
         # --- Ses: kaynak açma/kapama, canlı seviye, kazanç
         aud = tab("tab.audio", "Ses")
@@ -3044,15 +3087,13 @@ class App(tk.Tk):
         self._build_hotkey_tab(tab("tab.hotkeys", "Kısayollar"))
         build_help_tab(tab("tab.help", "Yardım"))
 
-        # Alt satır: dil seçimi
-        foot = ttk.Frame(root)
-        foot.pack(fill="x", pady=(8, 0))
+        # Üst çubuğun sağında: dil seçimi
         self.lang_var = tk.StringVar(value=SUPPORTED_LANGS[get_language()])
-        lang_combo = ttk.Combobox(foot, textvariable=self.lang_var, values=list(SUPPORTED_LANGS.values()),
+        lang_combo = ttk.Combobox(nb.bar, textvariable=self.lang_var, values=list(SUPPORTED_LANGS.values()),
                                   state="readonly", width=9)
-        lang_combo.pack(side="right")
+        lang_combo.pack(side="right", padx=(0, 16), pady=8)
         lang_combo.bind("<<ComboboxSelected>>", self._on_language_change)
-        ttk.Label(foot, text=t("lbl.language", "Dil:")).pack(side="right", padx=(0, 4))
+        ttk.Label(nb.bar, text=t("lbl.language", "Dil:"), style="Bar.TLabel").pack(side="right", padx=(0, 6))
 
     def _audio_row(self, parent, row, text, enabled_var, gain_var, pct_var):
         """Bir ses kaynağı için: [onay kutusu] [seviye çubuğu] [kazanç kaydırıcı] [%]."""
