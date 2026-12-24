@@ -232,7 +232,7 @@ DRAW_COLORS = {
     "Beyaz": ("#ffffff", (255, 255, 255)),
 }
 DEFAULT_COLOR = "Kırmızı"
-APP_VERSION = "1.8.0"  # kurulum dosyası adı ve pencere başlığı bu değeri kullanır
+APP_VERSION = "1.9.0"  # kurulum dosyası adı ve pencere başlığı bu değeri kullanır
 STROKE_WIDTHS = {"İnce": 2, "Orta": 4, "Kalın": 8}  # çizgi kalınlıkları (piksel)
 DEFAULT_STROKE = "Orta"
 
@@ -994,7 +994,10 @@ def t(key, default):
 PAUSE_COLOR = "#f5a524"  # duraklatılmış kayıtta sayaç rengi
 THEME = {"bg": "#1e1f22", "panel": "#2b2d31", "field": "#313338", "border": "#3a3d43",
          "fg": "#e6e6e6", "muted": "#9aa0a6", "accent": "#e5484d", "accent_hi": "#f2676b",
-         "accent_off": "#6b2a2d", "meter": "#3ba55d", "hover": "#3a3d43", "disabled": "#6b7077"}
+         "accent_off": "#6b2a2d", "meter": "#3ba55d", "hover": "#3a3d43", "disabled": "#6b7077",
+         # 1.9.0: sol menü ve ayrıntılı yüzeyler
+         "side": "#18191c", "nav_hover": "#25272b", "sel": "#3f4147", "border_soft": "#383a40",
+         "scroll": "#43464d", "scroll_hi": "#585c63"}
 
 
 def apply_theme(root):
@@ -1042,6 +1045,64 @@ def apply_theme(root):
     s.configure("Horizontal.TProgressbar", troughcolor=T["field"], background=T["meter"],
                 bordercolor=T["field"], lightcolor=T["meter"], darkcolor=T["meter"])
     s.configure("Horizontal.TScale", background=T["bg"], troughcolor=T["field"], sliderlength=14)
+
+    # --- 1.9.0 görünümü: ince kaydırma çubuğu, odak çerçevesiz kayıt düğmesi, özel onay kutusu göstergesi
+    s.layout("Vertical.TScrollbar", [("Vertical.Scrollbar.trough", {"sticky": "ns", "children": [
+        ("Vertical.Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])
+    s.configure("Vertical.TScrollbar", background=T["scroll"], troughcolor=T["bg"], bordercolor=T["bg"],
+                lightcolor=T["scroll"], darkcolor=T["scroll"], arrowsize=0, gripcount=0, width=8)
+    s.map("Vertical.TScrollbar", background=[("active", T["scroll_hi"]), ("pressed", T["scroll_hi"])])
+    s.layout("Accent.TButton", [("Button.border", {"sticky": "nswe", "border": "1", "children": [
+        ("Button.padding", {"sticky": "nswe", "children": [("Button.label", {"sticky": "nswe"})]})]})])
+    s.element_create("cb.indicator", "image", *_checkbox_images(),
+                     ("disabled selected", _KEEP_IMG["dis_on"]), ("disabled", _KEEP_IMG["dis_off"]),
+                     ("selected", _KEEP_IMG["on"]), ("active", _KEEP_IMG["hover"]))
+    s.layout("TCheckbutton", [("Checkbutton.padding", {"sticky": "nswe", "children": [
+        ("cb.indicator", {"side": "left", "sticky": ""}),
+        ("Checkbutton.focus", {"side": "left", "sticky": "w", "children": [
+            ("Checkbutton.label", {"sticky": "nswe"})]})]})])
+    root.option_add("*TCombobox*Listbox.selectBackground", T["sel"])
+    root.option_add("*TCombobox*Listbox.selectForeground", T["fg"])
+
+
+_KEEP_IMG = {}  # özel PhotoImage'ler çöp toplayıcıya kaptırılmasın diye burada tutulur
+
+
+def _checkbox_images():
+    """Onay kutusu için boş, üzerine gelmiş, seçili ve pasif 16x16 PhotoImage'leri üretir."""
+    from PIL import Image, ImageDraw, ImageTk
+    T = THEME
+
+    def make(fill, border, tick=None):
+        img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        d.rectangle([0, 0, 15, 15], fill=fill, outline=border)
+        if tick:
+            d.line([(4, 8), (7, 11), (12, 5)], fill=tick, width=2)
+        return ImageTk.PhotoImage(img)
+
+    _KEEP_IMG["off"] = make(T["panel"], "#5c5f66")
+    _KEEP_IMG["hover"] = make("#35373c", "#80848e")
+    _KEEP_IMG["on"] = make(T["accent"], T["accent"], tick="white")
+    _KEEP_IMG["dis_off"] = make("#232428", T["border_soft"])
+    _KEEP_IMG["dis_on"] = make(T["accent_off"], T["accent_off"], tick="#c9b3b4")
+    return (_KEEP_IMG["off"],)
+
+
+def _dark_titlebar(root):
+    """Windows'ta pencere başlık çubuğunu koyu yapar (DWM). Desteklenmiyorsa sessizce atlanır."""
+    if sys.platform != "win32":
+        return
+    try:
+        hwnd = ctypes.windll.user32.GetParent(root.winfo_id())
+        value = ctypes.c_int(1)
+        for attr in (20, 19):  # DWMWA_USE_IMMERSIVE_DARK_MODE (yeni ve eski Windows 10 sürümleri)
+            if ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(value), ctypes.sizeof(value)) == 0:
+                break
+        caption = ctypes.c_int(0x1C1918)  # #18191c, COLORREF (BGR); Windows 11'de başlık rengi
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 35, ctypes.byref(caption), ctypes.sizeof(caption))
+    except Exception:
+        pass
 
 
 # ============================================================ google drive
@@ -2632,7 +2693,7 @@ Kayıt klasöründeki kayıtları (kayit_...), ekran görüntülerini (ekran_...
 
 OTOMATİK ZOOM
 Kayıt sırasında yaptığınız tıklamalar saklanır. '🔍 Otomatik zoom', kaydın bir kopyasını '<ad>_zoom.mp4' olarak üretir: her tıklamadan hemen önce o noktaya yumuşakça 1,8 kat yakınlaşır, kısa süre sonra geri uzaklaşır; art arda tıklamalarda görüntü tıklanan yerler arasında kayar. Ses aynen korunur, orijinal dosya değişmez. İşlem arka planda yapılır; ilerleme durum satırında görünür.
-Çizim modundaki ve kontrol çubuğundaki tıklamalar yakınlaştırmaz. Tıklama bilgisi yalnızca bu sürümle yapılan orijinal kayıtlarda vardır; kırpılmış ya da birleştirilmiş dosyalarda kullanılamaz.
+Çizim modundaki ve kontrol çubuğundaki tıklamalar yakınlaştırmaz. Tıklama bilgisi 1.7.0 ve sonrasında yapılan kayıtlarda vardır. Kırpılmış ya da birleştirilmiş dosyalarda da bu bilgi korunur, bu yüzden otomatik zoom onlarda da çalışır.
 
 KAYIT ÇERÇEVESİ VE KONTROL ÇUBUĞU
 Kayıt sekmesindeki seçenek açıksa (varsayılan), kayıt sürerken bölge ya da pencere kaydında kaydedilen alanın çevresinde kırmızı ince bir çerçeve görünür. Ayrıca süreyi gösteren küçük bir çubukla duraklatabilir (❚❚ / ▶), durdurabilir (■), çizim modunu açabilir (🖍) ve ekran görüntüsü alabilirsiniz (📷). Çubuğu soldaki ⠿ tutamacından sürükleyerek taşıyın. Çerçeve ve çubuk kayda girmez."""),
@@ -2668,21 +2729,106 @@ Açıksa, Ctrl / Alt / Win ile basılan tuşlar ile Enter, Esc, F1–F12 gibi ö
 ]
 
 
+class SideNotebook(tk.Frame):
+    """Sol dikey menülü sekme alanı (ttk.Notebook yerine).
+
+    add(frame, text=..., icon=...) ile sayfa eklenir; sayfalar .content içinde yaşar. select() seçili sayfanın
+    yolunu döndürür ve sekme değişince <<NotebookTabChanged>> olayı üretilir (ttk.Notebook ile aynı kullanım).
+    """
+
+    def __init__(self, master):
+        T = THEME
+        super().__init__(master, bg=T["bg"])
+        self._nav = tk.Frame(self, bg=T["side"], width=190)
+        self._nav.pack(side="left", fill="y")
+        self._nav.pack_propagate(False)
+        # Sabit içerik boyutu: sayfa değişince pencere boyutu zıplamaz (varsayılan yaklaşık 860x580)
+        self.content = tk.Frame(self, bg=T["bg"], width=610, height=370)
+        self.content.pack(side="left", fill="both", expand=True, padx=(12, 0))
+        self.content.pack_propagate(False)
+        self._pages = []  # {"frame", "row", "bar", "lbl"}
+        self._current = None
+
+    def add(self, frame, text="", icon=""):
+        T = THEME
+        row = tk.Frame(self._nav, bg=T["side"], cursor="hand2")
+        row.pack(fill="x")
+        bar = tk.Frame(row, width=3, bg=T["side"])
+        bar.pack(side="left", fill="y")
+        label = tk.Label(row, text=(icon + "   " if icon else "") + text, anchor="w", bg=T["side"], fg=T["muted"],
+                         font=("Segoe UI", 10), padx=12, pady=9, cursor="hand2")
+        label.pack(side="left", fill="x", expand=True)
+        page = {"frame": frame, "row": row, "bar": bar, "lbl": label}
+        self._pages.append(page)
+        for w in (row, label, bar):
+            w.bind("<Button-1>", lambda e, p=page: self._activate(p))
+            w.bind("<Enter>", lambda e, p=page: self._hover(p, True))
+            w.bind("<Leave>", lambda e, p=page: self._hover(p, False))
+        if self._current is None:
+            self._activate(page)
+
+    def _hover(self, page, on):
+        if page["frame"] is self._current:
+            return
+        color = THEME["nav_hover"] if on else THEME["side"]
+        for w in (page["row"], page["bar"], page["lbl"]):
+            w.configure(bg=color)
+
+    def _activate(self, page):
+        if page["frame"] is self._current:
+            return
+        T = THEME
+        for p in self._pages:
+            selected = p is page
+            p["frame"].pack_forget()
+            p["bar"].configure(bg=T["accent"] if selected else T["side"])
+            p["lbl"].configure(fg=T["fg"] if selected else T["muted"], bg=T["sel"] if selected else T["side"],
+                               font=("Segoe UI", 10, "bold") if selected else ("Segoe UI", 10))
+            p["row"].configure(bg=T["sel"] if selected else T["side"])
+        page["frame"].pack(in_=self.content, fill="both", expand=True)
+        self._current = page["frame"]
+        self.event_generate("<<NotebookTabChanged>>")
+
+    def select(self):
+        return str(self._current) if self._current is not None else ""
+
+
 def build_help_tab(frame):
-    """Yardım sekmesi: salt okunur, kaydırılabilir metin."""
+    """Yardım sekmesi: solda konu listesi, sağda seçili konunun okuma paneli."""
     T = THEME
-    txt = tk.Text(frame, wrap="word", height=20, width=76, bd=0, highlightthickness=0,
-                  bg=T["field"], fg=T["fg"], insertbackground=T["fg"], padx=12, pady=8,
+    topics = tk.Listbox(frame, width=34, height=20, bd=0, highlightthickness=0, exportselection=False,
+                        bg=T["side"], fg=T["fg"], selectbackground=T["sel"], selectforeground=T["fg"],
+                        activestyle="none", font=("Segoe UI", 10))
+    topics.pack(side="left", fill="y")
+    txt = tk.Text(frame, wrap="word", height=20, width=60, bd=0, highlightthickness=0,
+                  bg=T["field"], fg=T["fg"], insertbackground=T["fg"], padx=14, pady=12,
                   font=("Segoe UI", 10), cursor="arrow")
     sb = ttk.Scrollbar(frame, orient="vertical", command=txt.yview)
     txt.configure(yscrollcommand=sb.set)
-    txt.pack(side="left", fill="both", expand=True)
     sb.pack(side="right", fill="y")
-    txt.tag_configure("h", font=("Segoe UI", 12, "bold"), foreground=T["accent"], spacing1=12, spacing3=4)
-    for hk, hd, bk, bd in HELP_SECTIONS:
+    txt.pack(side="left", fill="both", expand=True, padx=(10, 0))
+    txt.tag_configure("h", font=("Segoe UI", 12, "bold"), foreground=T["accent"], spacing3=8)
+
+    def show(index):
+        hk, hd, bk, bd = HELP_SECTIONS[index]
+        txt.configure(state="normal")
+        txt.delete("1.0", "end")
         txt.insert("end", t(hk, hd) + "\n", "h")
         txt.insert("end", t(bk, bd) + "\n")
-    txt.configure(state="disabled")
+        txt.configure(state="disabled")
+        txt.yview_moveto(0)
+
+    for hk, hd, bk, bd in HELP_SECTIONS:
+        topics.insert("end", "  " + t(hk, hd))
+
+    def on_pick(_event):
+        sel = topics.curselection()
+        if sel:
+            show(sel[0])
+
+    topics.bind("<<ListboxSelect>>", on_pick)
+    topics.selection_set(0)
+    show(0)
 
 
 class App(tk.Tk):
@@ -2751,6 +2897,7 @@ class App(tk.Tk):
         self._tray_state = None
 
         self._build_ui()
+        self.after(150, lambda: _dark_titlebar(self))  # pencere oluştuktan sonra koyu başlık çubuğu
         self._register_hotkeys()
         self._setup_tray()
         self._poll_meters()
@@ -2778,15 +2925,17 @@ class App(tk.Tk):
         ttk.Button(btns, text=t("btn.edit", "✂ Kırp..."), width=10, command=self._open_trim).pack(side="left", padx=4)
         ttk.Button(btns, text=t("btn.reveal", "📂 Gezgin'de göster"),
                    command=self._reveal_last).pack(side="left", padx=4)
-        ttk.Button(btns, text=t("btn.shot", "📷 Görüntü"), width=11,
+        ttk.Button(btns, text=t("btn.shot", "📷 Görüntü"),
                    command=self.take_screenshot).pack(side="left", padx=4)
 
-        nb = ttk.Notebook(root)
+        nb = SideNotebook(root)
         nb.pack(fill="both", expand=True)
+        tab_icons = {"tab.record": "●", "tab.audio": "♪", "tab.camera": "◉", "tab.draw": "✎",
+                     "tab.schedule": "◷", "tab.share": "↗", "tab.files": "▤", "tab.hotkeys": "⌨", "tab.help": "?"}
 
         def tab(key, default):
-            frame = ttk.Frame(nb, padding=12)
-            nb.add(frame, text=t(key, default))
+            frame = ttk.Frame(nb.content, padding=12)
+            nb.add(frame, text=t(key, default), icon=tab_icons.get(key, ""))
             return frame
 
         # --- Kayıt: ekran, alan, kalite, klasör
@@ -3070,13 +3219,14 @@ class App(tk.Tk):
         self.files_tree.bind("<Double-1>", lambda e: self._file_open())
         btns = ttk.Frame(frame)
         btns.grid(row=1, column=0, columnspan=2, sticky="w", pady=(8, 0))
-        for key, default, cmd in (("files.open", "Aç", self._file_open),
-                                  ("files.reveal", "Klasörde göster", self._file_reveal),
-                                  ("files.trim", "Kırp...", self._file_trim),
-                                  ("files.zoom", "🔍 Otomatik zoom", self._file_zoom),
-                                  ("files.delete", "Sil", self._file_delete),
-                                  ("files.refresh", "Yenile", self._refresh_files)):
-            ttk.Button(btns, text=t(key, default), command=cmd).pack(side="left", padx=(0, 4))
+        actions = (("files.open", "Aç", self._file_open),
+                   ("files.reveal", "Klasörde göster", self._file_reveal),
+                   ("files.trim", "Kırp...", self._file_trim),
+                   ("files.zoom", "🔍 Otomatik zoom", self._file_zoom),
+                   ("files.delete", "Sil", self._file_delete),
+                   ("files.refresh", "Yenile", self._refresh_files))
+        for i, (key, default, cmd) in enumerate(actions):  # iki satır, üçer düğme: sayfa genişliğine sığar
+            ttk.Button(btns, text=t(key, default), command=cmd).grid(row=i // 3, column=i % 3, sticky="ew", padx=(0, 4), pady=(0, 4))
         self.files_paths = {}
 
     def _refresh_files(self):
