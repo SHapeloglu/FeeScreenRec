@@ -265,7 +265,7 @@ Kayıt sırasında yapılan tıklamalar saklanır. **Kayıtlar** sekmesinde bir 
 - Art arda tıklamalarda görüntü tıklanan yerler arasında kayar.
 - Ses izleri aynen korunur, orijinal dosya değişmez. İşlem arka planda yapılır; ilerleme durum satırında görünür.
 
-Çizim modundaki ve kontrol çubuğundaki tıklamalar yakınlaştırmaz. Tıklama bilgisi yalnızca 1.7.0 ve sonrasıyla yapılan orijinal kayıtlarda vardır; kırpılmış veya birleştirilmiş dosyalarda kullanılamaz. Bilgi, uygulamanın veritabanında dosya yoluna göre tutulur; dosyayı başka klasöre taşırsanız zoom için kullanılamaz.
+Çizim modundaki ve kontrol çubuğundaki tıklamalar yakınlaştırmaz. Tıklama bilgisi 1.7.0 ve sonrasında yapılan kayıtlarda vardır. Kırpılmış veya birleştirilmiş dosyalarda da bu bilgi korunur, bu yüzden otomatik zoom onlarda da çalışır. Bilgi, uygulamanın veritabanında dosya yoluna göre tutulur; dosyayı başka klasöre taşırsanız zoom için kullanılamaz.
 
 ## Geri sayım
 
