@@ -439,11 +439,16 @@ def draw_click_effects(frame, clicks, now_t, left, top):
     return frame
 
 
-def draw_pointer(frame, pos, left, top):
-    """Fare imlecini (kayıt karesinde görünmediği için) küçük beyaz noktayla gösterir."""
+def draw_pointer(frame, pos, left, top, halo=False):
+    """Fare imlecini (kayıt karesinde görünmediği için) küçük beyaz noktayla gösterir.
+
+    halo: True ise imlecin etrafına sarı bir vurgu halkası çizilir (imleci daha kolay bulmak için).
+    """
     cx, cy = int(pos[0] - left), int(pos[1] - top)
     H, W = frame.shape[:2]
     if 0 <= cx < W and 0 <= cy < H:
+        if halo:
+            cv2.circle(frame, (cx, cy), 18, CLICK_COLOR_BGR, 3, cv2.LINE_AA)
         cv2.circle(frame, (cx, cy), 9, (0, 0, 0), -1, cv2.LINE_AA)
         cv2.circle(frame, (cx, cy), 6, (255, 255, 255), -1, cv2.LINE_AA)
     return frame
@@ -544,7 +549,7 @@ class Recorder:
                  cam_index=None,
                  cam_pos="Sağ alt", cam_size="Orta", cam_shape="Dikdörtgen",
                  highlight_clicks=True, show_cursor=True, highlight_keys=True,
-                 quality=DEFAULT_QUALITY, mixed_track=True):
+                 quality=DEFAULT_QUALITY, mixed_track=True, cursor_halo=False):
         self.monitor_index = monitor_index
         self.fps = fps
         self.use_system = use_system
@@ -563,6 +568,7 @@ class Recorder:
         self.annotations = []  # çizgiler: {"tk", "bgr", "pts": [(x, y), ...]} (ekran koordinatları)
         self.highlight_clicks = highlight_clicks
         self.show_cursor = show_cursor
+        self.cursor_halo = cursor_halo  # imlecin etrafında vurgu halkası
         self.clicks = []  # [(kayıt_zamanı, x, y)] sol/sağ tıklama anları
         self.zoom_clicks = []  # otomatik zoom için tıklamalar (çizim ve kontrol çubuğu tıklamaları hariç)
         self.drawing = False  # çizim modu açıkken tıklamalar zoom'a alınmaz
@@ -803,7 +809,7 @@ class Recorder:
                             draw_click_effects(frame, self.clicks, frame_time, left, top)
                         if self.show_cursor:
                             _, _, mx, my = self._mouse_state()
-                            draw_pointer(frame, (mx, my), left, top)
+                            draw_pointer(frame, (mx, my), left, top, halo=self.cursor_halo)
                         if self.highlight_keys:
                             draw_key_badges(frame, list(self.keys), frame_time)
                         if self.cam is not None:
@@ -1405,11 +1411,88 @@ def export_gif(src, dst, fps=12, width=800):
 TRACK_TITLES_3 = ["Karışık", "Sistem", "Mikrofon"]  # kayıtta üretilen üç ses izinin adları
 
 
-def build_edit(segments, dst, quality=DEFAULT_QUALITY):
+EFFECT_TYPES = ("blur", "text")  # düzenleyicideki efekt türleri
+TEXT_EFFECT_COLOR = "white"
+
+
+def _ff_path(p):
+    """Bir dosya yolunu ffmpeg filtre argümanında güvenle kullanılacak biçime çevirir (Windows'ta ':' kaçışı)."""
+    return p.replace("\\", "/").replace(":", "\\:")
+
+
+def _font_path():
+    windir = os.environ.get("WINDIR", r"C:\Windows")
+    for name in ("arial.ttf", "segoeui.ttf", "calibri.ttf"):
+        p = os.path.join(windir, "Fonts", name)
+        if os.path.exists(p):
+            return p
+    raise RuntimeError("Metin efekti için yazı tipi bulunamadı (Arial, Segoe UI veya Calibri gerekli).")
+
+
+def normalize_effects(effects, W, H):
+    """Efektleri çıktı karesine sığdırır: geçersiz olanları atar, blur kutularını çift piksele ve kareye kırpar.
+
+    Her efekt: {"type": "blur", "x", "y", "w", "h", "start", "end"} ya da
+    {"type": "text", "text", "x", "y", "size", "start", "end"}. start/end çıktı zamanıdır (sn).
+    """
+    out = []
+    for ef in effects:
+        kind = ef.get("type")
+        s, e = float(ef.get("start", 0)), float(ef.get("end", 0))
+        if kind not in EFFECT_TYPES or not (0 <= s < e):
+            continue
+        if kind == "blur":
+            x = max(0, min(int(ef["x"]), W - 2)) & ~1
+            y = max(0, min(int(ef["y"]), H - 2)) & ~1
+            w = min(int(ef["w"]), W - x) & ~1
+            h = min(int(ef["h"]), H - y) & ~1
+            if w < 2 or h < 2:
+                continue
+            out.append({"type": "blur", "x": x, "y": y, "w": w, "h": h, "start": s, "end": e})
+        else:
+            text = str(ef.get("text", "")).strip()
+            if not text:
+                continue
+            out.append({"type": "text", "text": text, "x": max(0, int(ef["x"])), "y": max(0, int(ef["y"])),
+                        "size": max(8, min(int(ef.get("size", 40)), 300)), "start": s, "end": e})
+    return out
+
+
+def effect_chain(effects, tmpdir, label_in="vcat", label_out="vout"):
+    """Efektleri ffmpeg filter_complex parçalarına çevirir (girdi [label_in], çıktı [label_out]).
+
+    Metin, tmpdir içindeki bir dosyadan okunur; böylece metindeki özel karakterler filtreyi bozmaz.
+    """
+    font = _ff_path(_font_path())
+    parts = []
+    cur = label_in
+    for i, ef in enumerate(effects):
+        nxt = f"vfx{i}" if i < len(effects) - 1 else label_out
+        en = f"enable='between(t,{ef['start']:.3f},{ef['end']:.3f})'"
+        if ef["type"] == "blur":
+            # Küçültüp yeniden büyütmek, boyuta göre güçlü ve güvenilir bir bulanıklık verir.
+            sw, sh = max(2, (ef["w"] // 8) & ~1), max(2, (ef["h"] // 8) & ~1)
+            parts.append(f"[{cur}]split[bs{i}][bt{i}];"
+                         f"[bt{i}]crop={ef['w']}:{ef['h']}:{ef['x']}:{ef['y']},"
+                         f"scale={sw}:{sh},scale={ef['w']}:{ef['h']}[bb{i}];"
+                         f"[bs{i}][bb{i}]overlay={ef['x']}:{ef['y']}:{en}[{nxt}]")
+        else:
+            tf = os.path.join(tmpdir, f"text{i}.txt")
+            with open(tf, "w", encoding="utf-8") as f:
+                f.write(ef["text"])
+            parts.append(f"[{cur}]drawtext=fontfile='{font}':textfile='{_ff_path(tf)}':expansion=none:"
+                         f"x={ef['x']}:y={ef['y']}:fontsize={ef['size']}:fontcolor={TEXT_EFFECT_COLOR}:"
+                         f"borderw=3:bordercolor=black:{en}[{nxt}]")
+        cur = nxt
+    return parts
+
+
+def build_edit(segments, dst, quality=DEFAULT_QUALITY, effects=None):
     """segments: [(kaynak, başlangıç, bitiş), ...] sırayla birleştirilip yeniden kodlanır.
 
     Tüm ses izleri korunur (kaynaklar arasında en az ses izi sayısı kadar). Çıktı, ilk parçanın
-    çözünürlüğünde olur; diğer kaynaklar buna ölçeklenir.
+    çözünürlüğünde olur; diğer kaynaklar buna ölçeklenir. effects: çıktı zamanına göre bulanıklaştırma
+    ve metin efektleri (bkz. normalize_effects). Döner: (genişlik, yükseklik).
     """
     infos = {}
     for src, _, _ in segments:
@@ -1424,6 +1507,7 @@ def build_edit(segments, dst, quality=DEFAULT_QUALITY):
         index[src] = len(index)
         cmd += ["-i", src]
 
+    eff = normalize_effects(effects or [], W, H)
     N = len(segments)
     parts = []
     for k, (src, s, e) in enumerate(segments):
@@ -1434,11 +1518,15 @@ def build_edit(segments, dst, quality=DEFAULT_QUALITY):
         for ai in range(n_audio):  # 'ai': çeviri fonksiyonu t() gölgelenmesin
             parts.append(f"[{i}:a:{ai}]atrim=start={s:.3f}:end={e:.3f},asetpts=PTS-STARTPTS,"
                          f"aformat=sample_fmts=fltp:channel_layouts=stereo:sample_rates=48000[a{k}_{ai}]")
-    parts.append("".join(f"[v{k}]" for k in range(N)) + f"concat=n={N}:v=1:a=0[vout]")
+    vlab = "vcat" if eff else "vout"  # efekt varsa birleşik görüntü efekt zincirine girer
+    parts.append("".join(f"[v{k}]" for k in range(N)) + f"concat=n={N}:v=1:a=0[{vlab}]")
     maps = ["-map", "[vout]"]
     for ai in range(n_audio):
         parts.append("".join(f"[a{k}_{ai}]" for k in range(N)) + f"concat=n={N}:v=0:a=1[aout{ai}]")
         maps += ["-map", f"[aout{ai}]"]
+    tmpdir = tempfile.mkdtemp(prefix="fsr_fx_") if eff else None
+    if eff:
+        parts.extend(effect_chain(eff, tmpdir))
 
     titles = TRACK_TITLES_3 if n_audio == 3 else [f"{t('track.n', 'Ses')} {i + 1}" for i in range(n_audio)]
     cmd += ["-filter_complex", ";".join(parts)] + maps
@@ -1447,7 +1535,11 @@ def build_edit(segments, dst, quality=DEFAULT_QUALITY):
     prof = QUALITY_PROFILES.get(quality, QUALITY_PROFILES[DEFAULT_QUALITY])
     cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(prof["cpu"]), "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", prof["audio"], "-movflags", "+faststart", dst]
-    subprocess.run(cmd, check=True, creationflags=CREATE_NO_WINDOW)
+    try:
+        subprocess.run(cmd, check=True, creationflags=CREATE_NO_WINDOW)
+    finally:
+        if tmpdir:
+            shutil.rmtree(tmpdir, ignore_errors=True)
     return W, H
 
 
@@ -1526,8 +1618,40 @@ class TrimWindow(tk.Toplevel):
         ttk.Button(side, text=t("btn.delete", "Sil"), command=self._remove).pack(fill="x", pady=2)
         ttk.Button(side, text=t("btn.clear", "Temizle"), command=self._clear).pack(fill="x", pady=2)
 
+        # --- Efektler: çıktı zamanına göre bulanıklaştırma kutusu ve metin
+        self.effects = []  # [{"type", "x", "y", "w", "h" | "text", "size", "start", "end"}] (çıktı koordinatları)
+        self.fx_labels = {"blur": t("fx.blur", "Bulanıklaştır"), "text": t("fx.text", "Metin")}
+        self.fx_type_var = tk.StringVar(value=self.fx_labels["blur"])
+        self.fx_vars = {k: tk.StringVar(value=d) for k, d in [
+            ("x", "0"), ("y", "0"), ("w", "160"), ("h", "60"), ("text", ""), ("size", "40"),
+            ("start", "0"), ("end", "2")]}
+        fx = ttk.LabelFrame(frm, text=t("trim.fx_frame", "Efektler (çıktı zamanına göre)"), padding=6)
+        fx.grid(row=7, column=0, columnspan=3, sticky="ew", **pad)
+        ttk.Combobox(fx, textvariable=self.fx_type_var, state="readonly", width=14,
+                     values=list(self.fx_labels.values())).grid(row=0, column=0, sticky="w", padx=4, pady=2)
+        ttk.Label(fx, text=t("fx.xy", "x / y (px):")).grid(row=0, column=1, sticky="e", padx=4)
+        ttk.Entry(fx, textvariable=self.fx_vars["x"], width=6).grid(row=0, column=2, sticky="w")
+        ttk.Entry(fx, textvariable=self.fx_vars["y"], width=6).grid(row=0, column=3, sticky="w", padx=(2, 8))
+        ttk.Label(fx, text=t("fx.wh", "w / h (px):")).grid(row=1, column=1, sticky="e", padx=4)
+        ttk.Entry(fx, textvariable=self.fx_vars["w"], width=6).grid(row=1, column=2, sticky="w")
+        ttk.Entry(fx, textvariable=self.fx_vars["h"], width=6).grid(row=1, column=3, sticky="w", padx=(2, 8))
+        ttk.Label(fx, text=t("fx.text", "Metin")+":").grid(row=2, column=0, sticky="w", padx=4)
+        ttk.Entry(fx, textvariable=self.fx_vars["text"], width=22).grid(row=2, column=1, columnspan=2, sticky="w", padx=4)
+        ttk.Label(fx, text=t("fx.size", "Boyut:")).grid(row=2, column=3, sticky="e", padx=4)
+        ttk.Entry(fx, textvariable=self.fx_vars["size"], width=6).grid(row=2, column=4, sticky="w")
+        ttk.Label(fx, text=t("fx.span", "Başlangıç / bitiş (sn):")).grid(row=3, column=0, sticky="w", padx=4)
+        ttk.Entry(fx, textvariable=self.fx_vars["start"], width=8).grid(row=3, column=1, sticky="w", padx=4)
+        ttk.Entry(fx, textvariable=self.fx_vars["end"], width=8).grid(row=3, column=2, sticky="w", padx=4)
+        ttk.Button(fx, text=t("fx.add", "Efekt ekle"), command=self._add_effect).grid(row=3, column=3, columnspan=2, sticky="w", padx=4)
+        self.fx_list = tk.Listbox(fx, height=4, width=60)
+        self.fx_list.grid(row=4, column=0, columnspan=4, sticky="nsew", padx=4, pady=2)
+        ttk.Button(fx, text=t("btn.delete", "Sil"), command=self._remove_effect).grid(row=4, column=4, sticky="n", padx=4)
+        ttk.Label(fx, text=t("fx.hint", "Koordinatlar çıktı karesinin pikselleridir (ilk parçanın çözünürlüğü). "
+                                        "Bulanıklaştırma, hassas bilgiyi gizler; metin, açıklama ekler."),
+                  foreground="gray", wraplength=520, justify="left").grid(row=5, column=0, columnspan=5, sticky="w", padx=4)
+
         btns = ttk.Frame(frm)
-        btns.grid(row=7, column=0, columnspan=3, pady=8)
+        btns.grid(row=8, column=0, columnspan=3, pady=8)
         self.small_var = tk.BooleanVar(value=False)  # küçük boyutta kaydet (yeniden kodlar)
         ttk.Checkbutton(btns, text=t("chk.small", "Küçük boyut"), variable=self.small_var).pack(side="left", padx=4)
         ttk.Button(btns, text=t("btn.save_merge", "Kaydet (birleştir)"), command=self._save).pack(side="left", padx=4)
@@ -1609,6 +1733,45 @@ class TrimWindow(tk.Toplevel):
             self._refresh_list()
             self.listbox.selection_set(j)
 
+    def _add_effect(self):
+        kind = next(k for k, v in self.fx_labels.items() if v == self.fx_type_var.get())
+        v = self.fx_vars
+        try:
+            ef = {"type": kind, "x": int(v["x"].get()), "y": int(v["y"].get()),
+                  "w": int(v["w"].get()), "h": int(v["h"].get()), "text": v["text"].get().strip(),
+                  "size": int(v["size"].get()), "start": parse_time(v["start"].get()),
+                  "end": parse_time(v["end"].get())}
+        except ValueError:
+            messagebox.showerror(t("title.error", "Hata"), t("err.time", "Zaman veya sayı biçimi geçersiz."), parent=self)
+            return
+        if not (0 <= ef["start"] < ef["end"]):
+            messagebox.showerror(t("title.error", "Hata"), t("fx.badtime", "Başlangıç bitişten önce olmalı."), parent=self)
+            return
+        if kind == "blur" and (ef["w"] < 2 or ef["h"] < 2):
+            messagebox.showerror(t("title.error", "Hata"), t("fx.bad_box", "Bulanıklaştırma için w ve h en az 2 piksel olmalı."), parent=self)
+            return
+        if kind == "text" and not ef["text"]:
+            messagebox.showerror(t("title.error", "Hata"), t("fx.need_text", "Metin efekti için metin girin."), parent=self)
+            return
+        self.effects.append(ef)
+        self._refresh_fx()
+
+    def _refresh_fx(self):
+        self.fx_list.delete(0, "end")
+        for ef in self.effects:
+            span = f"{format_time(ef['start'])} → {format_time(ef['end'])}"
+            if ef["type"] == "blur":
+                desc = f"{self.fx_labels['blur']} ({ef['x']},{ef['y']}) {ef['w']}x{ef['h']}"
+            else:
+                desc = f"{self.fx_labels['text']} \"{ef['text']}\" ({ef['x']},{ef['y']}) {ef['size']}px"
+            self.fx_list.insert("end", f"{desc}   {span}")
+
+    def _remove_effect(self):
+        sel = self.fx_list.curselection()
+        if sel:
+            del self.effects[sel[0]]
+            self._refresh_fx()
+
     def _save(self):
         if not self.segments:
             messagebox.showwarning(t("title.warning", "Uyarı"), t("trim.need_seg", "Önce en az bir parça ekleyin."), parent=self)
@@ -1622,7 +1785,8 @@ class TrimWindow(tk.Toplevel):
         self.update()
         try:
             W, H = build_edit(list(self.segments), dst,
-                              quality="Küçük" if self.small_var.get() else DEFAULT_QUALITY)
+                              quality="Küçük" if self.small_var.get() else DEFAULT_QUALITY,
+                              effects=list(self.effects))
             zd = edit_zoom_data(list(self.segments), W, H)
             if zd is not None:
                 try:
@@ -1659,7 +1823,7 @@ class TrimWindow(tk.Toplevel):
         self.config(cursor="watch")
         self.update()
         try:
-            build_edit(segs, tmp, quality="Küçük")
+            build_edit(segs, tmp, quality="Küçük", effects=list(self.effects))
             export_gif(tmp, dst)
             messagebox.showinfo(t("title.ok", "Tamam"), t("gif.saved", "GIF kaydedildi:\n{dst}").format(dst=dst), parent=self)
         except Exception as e:
@@ -2402,6 +2566,7 @@ class App(tk.Tk):
         self.stroke_var = tk.StringVar(value=DEFAULT_STROKE)  # çizgi kalınlığı
         self.click_var = tk.BooleanVar(value=True)  # tıklamaları vurgula
         self.cursor_var = tk.BooleanVar(value=True)  # imleci göster
+        self.halo_var = tk.BooleanVar(value=False)  # imlecin etrafında vurgu halkası
         self.key_var = tk.BooleanVar(value=True)  # kısayol tuşlarını göster
         self.quality_var = tk.StringVar(value=DEFAULT_QUALITY)  # kayıt kalitesi profili
         self.mix_var = tk.BooleanVar(value=True)  # ilk ses izi olarak karışım eklensin mi
@@ -2552,6 +2717,8 @@ class App(tk.Tk):
                         variable=self.cursor_var).grid(row=5, column=0, columnspan=2, sticky="w", padx=4, pady=2)
         ttk.Checkbutton(drw, text=t("chk.keys", "Kısayol tuşları"),
                         variable=self.key_var).grid(row=6, column=0, columnspan=2, sticky="w", padx=4, pady=2)
+        ttk.Checkbutton(drw, text=t("chk.halo", "İmleç vurgu halkası"),
+                        variable=self.halo_var).grid(row=7, column=0, columnspan=2, sticky="w", padx=4, pady=2)
 
         # --- Zamanlama
         sch = tab("tab.schedule", "Zamanlama")
@@ -3007,6 +3174,7 @@ class App(tk.Tk):
                 cam_shape=self.cam_shape_var.get(),
                 highlight_clicks=self.click_var.get(),
                 show_cursor=self.cursor_var.get(),
+                cursor_halo=self.halo_var.get(),
                 highlight_keys=self.key_var.get(),
                 quality=self.quality_var.get(),
                 mixed_track=self.mix_var.get())
