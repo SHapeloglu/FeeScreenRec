@@ -189,6 +189,8 @@ Metnin boyutu **[** ve **]** tuşlarıyla ya da ana pencerede **Metin** listesin
 
 Ekran yakalama Windows'un fare imlecini almaz. **İmleç** açıksa fare konumu kayıtta küçük beyaz bir nokta olarak çizilir. Kapalıysa kayıtta imleç görünmez.
 
+**İmleç vurgu halkası** (Çizim ve fare sekmesi) açıksa imlecin etrafına sarı bir halka çizilir; izleyicinin imleci kolayca bulmasını sağlar. Varsayılan olarak kapalıdır.
+
 ## Web kamerası
 
 **Kamera** sekmesinde **Web kamerası** listesinden Kamera 0, 1 veya 2'yi seçerseniz kamera görüntüsü ekran kaydının üstüne bir pencere olarak eklenir.
@@ -226,6 +228,17 @@ Kayıt bittikten sonra **✂ Kırp...** düğmesiyle açılan pencere bir düzen
 4. **Kaydet (birleştir)** tek bir dosya üretir. Dosya, ilk parçanın kaynak dosyasının yanına `<ad>_duzenlenmis.mp4` olarak kaydedilir. Orijinal dosya değişmez.
 5. **Küçük boyut** işaretliyse çıktı küçük kalite profiliyle yeniden kodlanır.
 6. **GIF olarak kaydet** parçaları (parça yoksa seçili kaynağın tamamını) sessiz bir GIF'e çevirir: en fazla 800 px genişlik, saniyede 12 kare, `<ad>_duzenlenmis.gif`. GIF'ler büyük olur; birkaç saniyelik kısa parçalar için uygundur.
+
+### Efektler
+
+**Efektler** bölümünde, çıktının zamanına göre (saniye) efekt eklenir. Efektler kaydedilen dosyaya ve GIF'e uygulanır.
+
+- **Bulanıklaştır:** Hassas bilgiyi gizlemek için bir alanı bulanıklaştırır. `x`, `y`, `w`, `h` çıktı karesinin pikselleridir.
+- **Metin:** Belirtilen konuma açıklama yazısı ekler. Konum (`x`, `y`) ve **Boyut** (piksel) ile belirlenir.
+- **Ok:** Başlangıç (`x`, `y`) noktasından uç (**Ok ucu x / y**) noktasına kırmızı bir ok çizer.
+- **Önizleme (fareyle seç):** Çıktının ilk karesini açar. Fareyle sürükleyerek bulanıklaştırma alanını, metin konumunu ya da oku seçersiniz; koordinatlar otomatik doldurulur.
+
+Başlangıç ve bitiş saniye cinsinden çıktı zamanıdır. Listeden seçip **Sil** ile kaldırabilirsiniz.
 
 ## Ekran görüntüsü
 

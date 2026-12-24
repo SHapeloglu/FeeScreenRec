@@ -2607,7 +2607,10 @@ TIKLAMA HALKASI
 Fareye tıkladığınızda yarım saniye süren sarı bir halka çıkar. İzleyicinin nereye tıkladığınızı görmesi için kullanılır. Kapalıysa tıklamalar görünmez.
 
 İMLEÇ
-Ekran kaydı Windows'un fare imlecini almadığı için, fare konumu küçük beyaz bir nokta olarak çizilir. Kapalıysa kayıtta imleç görünmez."""),
+Ekran kaydı Windows'un fare imlecini almadığı için, fare konumu küçük beyaz bir nokta olarak çizilir. Kapalıysa kayıtta imleç görünmez.
+
+İMLEÇ VURGU HALKASI
+'Çizim ve fare' sekmesindeki 'İmleç vurgu halkası' açıksa, imlecin etrafına sarı bir halka çizilir; izleyicinin imleci kolayca bulmasını sağlar. Varsayılan olarak kapalıdır."""),
     ("help.h5", "Kırpma penceresi (✂ Kırp...)", "help.b5", """Kayıt bittikten sonra açılır; kayıt sürerken kullanılamaz. Birden çok parçayı kesip birleştirebilirsiniz.
 
 1. 'Kaynak ekle...' ile bir MP4 dosyası seçin. Kaynağın süresi üstte yazar.
@@ -2615,7 +2618,15 @@ Ekran kaydı Windows'un fare imlecini almadığı için, fare konumu küçük be
 3. Aynı kaynaktan birkaç parça ekleyerek bölümler kesebilir, farklı kaynaklardan parça ekleyerek birleştirebilirsiniz. Listedeki sıra çıktıdaki sıradır; 'Yukarı', 'Aşağı', 'Sil' ve 'Temizle' ile düzenleyin.
 4. 'Kaydet (birleştir)' tek bir dosya üretir. Dosya, ilk parçanın kaynak dosyasının yanına '<ad>_duzenlenmis.mp4' olarak kaydedilir. Orijinal dosya değişmez.
 5. 'Küçük boyut' işaretliyse çıktı küçük kalite profiliyle yeniden kodlanır: dosya daha küçük, kalite biraz daha düşük olur.
-6. 'GIF olarak kaydet' parçaları (parça yoksa seçili kaynağın tamamını) sessiz, en fazla 800 px genişliğinde, saniyede 12 karelik bir GIF yapar. GIF'ler büyük olur; birkaç saniyelik kısa parçalar için uygundur."""),
+6. 'GIF olarak kaydet' parçaları (parça yoksa seçili kaynağın tamamını) sessiz, en fazla 800 px genişliğinde, saniyede 12 karelik bir GIF yapar. GIF'ler büyük olur; birkaç saniyelik kısa parçalar için uygundur.
+
+EFEKTLER (kaydedilen dosyaya ve GIF'e uygulanır)
+'Efektler' bölümünde, çıktının zamanına göre (saniye) efekt ekleyebilirsiniz:
+• Bulanıklaştır: hassas bilgiyi gizlemek için bir alanı bulanıklaştırır. x, y, w, h alanları çıktı karesinin pikselleridir.
+• Metin: karenin belirtilen konumuna açıklama yazısı ekler. Metin, x ve y konumu ve 'Boyut' (piksel) ile belirlenir.
+• Ok: başlangıç (x, y) noktasından uç (ok ucu x / y) noktasına kırmızı bir ok çizer.
+• Önizleme (fareyle seç): çıktının ilk karesini açar. Fareyle sürükleyerek bulanıklaştırma alanını, metin konumunu ya da oku seçersiniz; koordinatlar otomatik doldurulur.
+Başlangıç ve bitiş, saniye cinsinden çıktı zamanıdır. Listeden seçip 'Sil' ile kaldırabilirsiniz."""),
     ("help.h8", "Kayıtlar sekmesi ve otomatik zoom", "help.b8", """KAYITLAR SEKMESİ
 Kayıt klasöründeki kayıtları (kayit_...), ekran görüntülerini (ekran_...) ve bunlardan üretilen dosyaları en yenisi üstte listeler. Bir dosyayı seçip: 'Aç' (çift tık da açar), 'Klasörde göster', 'Kırp...' (MP4), '🔍 Otomatik zoom' (MP4) veya 'Sil' kullanın. Sil, dosyayı Geri Dönüşüm Kutusu'na taşır; oradan geri alabilirsiniz.
 
