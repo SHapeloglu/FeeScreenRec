@@ -225,5 +225,6 @@
   "card.settings": "Video and recording settings",
   "mode.full.desc": "Records the whole screen",
   "mode.window.desc": "Records the selected app",
-  "mode.region.desc": "Select an area of the screen"
+  "mode.region.desc": "Select an area of the screen",
+  "mode.region.title": "Custom area"
 }

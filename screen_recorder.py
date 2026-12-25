@@ -2739,6 +2739,27 @@ Açıksa, Ctrl / Alt / Win ile basılan tuşlar ile Enter, Esc, F1–F12 gibi ö
 ]
 
 
+# Simgeler: Windows'un Segoe MDL2 Assets yazı tipinden (Windows 10/11'de vardır). Yoksa Unicode yedekleri kullanılır.
+ICON_FONT_OK = False  # App açılırken yazı tipi varlığı denetlenir
+ICON_CODES = {"record": "\ue7c8", "mic": "\ue720", "camera": "\ue714", "pencil": "\ue70f", "clock": "\ue823",
+              "share": "\ue72d", "folder": "\ue8b7", "keyboard": "\ue765", "help": "\ue897",
+              "fullscreen": "\ue740", "window": "\ue737", "region": "\ue7a8"}
+ICON_FALLBACK = {"record": "●", "mic": "♪", "camera": "◉", "pencil": "✎", "clock": "◷", "share": "↗",
+                 "folder": "▤", "keyboard": "⌨", "help": "?", "fullscreen": "▣", "window": "▭", "region": "⬚"}
+
+
+def icon_glyph(key):
+    """(karakter, yazı tipi) döndürür. Segoe MDL2 yoksa Unicode yedeği kullanılır."""
+    if ICON_FONT_OK and key in ICON_CODES:
+        return ICON_CODES[key], ("Segoe MDL2 Assets", 11)
+    return ICON_FALLBACK.get(key, ""), ("Segoe UI", 10)
+
+
+def ui_scale(widget):
+    """Ekran ölçeği: 100% için 1.0, 150% için 1.5 (Tk 'scaling' değeri 96 DPI'da 96/72 = 1.333'tür)."""
+    return widget.tk.call("tk", "scaling") / (96 / 72)
+
+
 class TopNotebook(tk.Frame):
     """Üstte yatay sekme çubuğu (ttk.Notebook yerine).
 
@@ -2756,36 +2777,69 @@ class TopNotebook(tk.Frame):
         self._tabs = tk.Frame(self.bar, bg=T["side"])
         self._tabs.pack(side="left", fill="y", padx=(12, 0))
         # Sabit içerik boyutu: sayfa değişince pencere boyutu zıplamaz
-        self.content = tk.Frame(self, bg=T["bg"], width=928, height=400)
+        k = ui_scale(self)
+        self.content = tk.Frame(self, bg=T["bg"], width=round(928 * k), height=round(400 * k))
         self.content.pack(side="top", fill="both", expand=True, padx=16, pady=12)
         self.content.pack_propagate(False)
         self._pages = []  # {"frame", "row", "bar", "lbl"}
         self._current = None
+        self._icons_on = True
+        self.bind("<Configure>", lambda e: self.after_idle(self._on_resize))
+        self.after_idle(self._on_resize)  # ilk yerleşimden sonra bir kez daha
+
+    def _on_resize(self, event=None):
+        """Simgeler yalnızca sığarsa gösterilir: sekmeler (simgelerle) ile sağdaki dil seçici çakışmasın."""
+        bar_w = self.bar.winfo_width()
+        reserve = sum(w.winfo_reqwidth() for w in self.bar.winfo_children() if w is not self._tabs) + 40
+        icons_w = sum(p["icon"].winfo_reqwidth() + 6 for p in self._pages if p["icon"] is not None)
+        text_w = self._tabs.winfo_reqwidth() - (icons_w if self._icons_on else 0)
+        show = text_w + icons_w + reserve <= bar_w
+        if show == self._icons_on:
+            return
+        self._icons_on = show
+        for p in self._pages:
+            if p["icon"] is None:
+                continue
+            if show:
+                p["icon"].pack(side="left", padx=(0, 6), before=p["lbl"])
+            else:
+                p["icon"].pack_forget()
 
     def add(self, frame, text="", icon=""):
         T = THEME
         row = tk.Frame(self._tabs, bg=T["side"], cursor="hand2")
         row.pack(side="left", fill="y")
-        label = tk.Label(row, text=(icon + "  " if icon else "") + text, bg=T["side"], fg=T["muted"],
-                         font=("Segoe UI", 10), padx=7, pady=11, cursor="hand2")
-        label.pack(side="top")
+        inner = tk.Frame(row, bg=T["side"], cursor="hand2")
+        inner.pack(side="top", padx=7, pady=(11, 8))
+        ic = None
+        if icon:
+            glyph, font = icon_glyph(icon)
+            ic = tk.Label(inner, text=glyph, bg=T["side"], fg=T["muted"], font=font, cursor="hand2")
+            ic.pack(side="left", padx=(0, 6))
+        label = tk.Label(inner, text=text, bg=T["side"], fg=T["muted"], font=("Segoe UI", 9), cursor="hand2")
+        label.pack(side="left")
         bar = tk.Frame(row, height=3, bg=T["side"])
         bar.pack(side="bottom", fill="x")
-        page = {"frame": frame, "row": row, "bar": bar, "lbl": label}
+        page = {"frame": frame, "row": row, "inner": inner, "bar": bar, "lbl": label, "icon": ic}
         self._pages.append(page)
-        for w in (row, label, bar):
+        for w in [row, inner, label, bar] + ([ic] if ic else []):
             w.bind("<Button-1>", lambda e, p=page: self._activate(p))
             w.bind("<Enter>", lambda e, p=page: self._hover(p, True))
             w.bind("<Leave>", lambda e, p=page: self._hover(p, False))
         if self._current is None:
             self._activate(page)
 
+    def _paint(self, page, bg, fg, font_bold):
+        for w in (page["row"], page["inner"], page["lbl"]) + ((page["icon"],) if page["icon"] else ()):
+            w.configure(bg=bg)
+        page["lbl"].configure(fg=fg, font=("Segoe UI", 9, "bold") if font_bold else ("Segoe UI", 9))
+        if page["icon"]:
+            page["icon"].configure(fg=fg)
+
     def _hover(self, page, on):
         if page["frame"] is self._current:
             return
-        color = THEME["nav_hover"] if on else THEME["side"]
-        page["row"].configure(bg=color)
-        page["lbl"].configure(bg=color)
+        self._paint(page, THEME["nav_hover"] if on else THEME["side"], THEME["muted"], False)
 
     def _activate(self, page):
         if page["frame"] is self._current:
@@ -2795,9 +2849,7 @@ class TopNotebook(tk.Frame):
             selected = p is page
             p["frame"].pack_forget()
             p["bar"].configure(bg=T["accent"] if selected else T["side"])
-            p["lbl"].configure(fg=T["fg"] if selected else T["muted"], bg=T["side"],
-                               font=("Segoe UI", 10, "bold") if selected else ("Segoe UI", 10))
-            p["row"].configure(bg=T["side"])
+            self._paint(p, T["side"], T["fg"] if selected else T["muted"], selected)
         page["frame"].pack(in_=self.content, fill="both", expand=True)
         self._current = page["frame"]
         self.event_generate("<<NotebookTabChanged>>")
@@ -2912,9 +2964,13 @@ class App(tk.Tk):
         self.tray_q = queue.Queue()  # tepsi menüsünden gelen komutlar (Tk ana iş parçacığında işlenir)
         self._tray_state = None
 
+        global ICON_FONT_OK
+        import tkinter.font as tkfont
+        ICON_FONT_OK = "Segoe MDL2 Assets" in tkfont.families(self)
         self._build_ui()
-        self.geometry("960x580")
-        self.minsize(860, 520)
+        k = ui_scale(self)  # DPI'ya göre boyut: 150% ölçekte aynı düzen sığsın
+        self.geometry(f"{round(960 * k)}x{round(580 * k)}")
+        self.minsize(round(860 * k), round(520 * k))
         self.after(150, lambda: _dark_titlebar(self))  # pencere oluştuktan sonra koyu başlık çubuğu
         self._register_hotkeys()
         self._setup_tray()
@@ -2928,6 +2984,13 @@ class App(tk.Tk):
         inner = ttk.Frame(outer, style="Card.TFrame", padding=(16, 14))
         inner.pack(fill="both", expand=True, padx=1, pady=1)
         return outer, inner
+
+    def _sync_mode_cards(self):
+        """Seçili kartı gerçek kayıt modundan çizer: pencere, özel bölge veya tam ekran."""
+        mode = "window" if self.window_hwnd else ("region" if self.region else "fullscreen")
+        for key, card in self.mode_cards.items():
+            color = THEME["accent"] if key == mode else THEME["border_soft"]
+            card.configure(highlightbackground=color, highlightcolor=color)
 
     def _build_ui(self):
         pad = {"padx": 8, "pady": 4}
@@ -2959,8 +3022,9 @@ class App(tk.Tk):
 
         nb = TopNotebook(root)
         nb.pack(fill="both", expand=True)
-        tab_icons = {"tab.record": "●", "tab.audio": "♪", "tab.camera": "◉", "tab.draw": "✎",
-                     "tab.schedule": "◷", "tab.share": "↗", "tab.files": "▤", "tab.hotkeys": "⌨", "tab.help": "?"}
+        tab_icons = {"tab.record": "record", "tab.audio": "mic", "tab.camera": "camera", "tab.draw": "pencil",
+                     "tab.schedule": "clock", "tab.share": "share", "tab.files": "folder", "tab.hotkeys": "keyboard",
+                     "tab.help": "help"}
 
         def tab(key, default):
             frame = ttk.Frame(nb.content, padding=12)
@@ -2969,8 +3033,8 @@ class App(tk.Tk):
 
         # --- Kayıt: iki kart. Sol: yakalama alanı (mod düğmeleri). Sağ: video ve kayıt ayarları.
         rec = tab("tab.record", "Kayıt")
-        rec.columnconfigure(0, weight=1, uniform="cards")
-        rec.columnconfigure(1, weight=1, uniform="cards")
+        rec.columnconfigure(0, weight=3)  # sol kart (yakalama alanı) daha geniş
+        rec.columnconfigure(1, weight=2)
         rec.rowconfigure(0, weight=1)
 
         area_outer, area = self._card(rec)
@@ -2988,13 +3052,29 @@ class App(tk.Tk):
             row=2, column=1, columnspan=2, sticky="w", pady=3)
         modes = ttk.Frame(area, style="Card.TFrame")
         modes.grid(row=3, column=0, columnspan=3, sticky="ew", pady=(12, 0))
-        modes.columnconfigure(0, weight=1)
-        for i, (icon, title, desc, cmd) in enumerate((
-                ("▣", t("btn.fullscreen", "Tam ekran"), t("mode.full.desc", "Bütün ekranı kaydeder"), self._reset_region),
-                ("▭", t("btn.window", "Pencere"), t("mode.window.desc", "Seçilen uygulamayı kaydeder"), self._pick_window),
-                ("▦", t("btn.select_area", "Bölge seç"), t("mode.region.desc", "Ekranın bir alanını seç"), self._pick_region))):
-            ttk.Button(modes, text=f"{icon}   {title}  ·  {desc}", style="Mode.TButton", command=cmd).grid(
-                row=i, column=0, sticky="ew", pady=(0 if i == 0 else 6, 0))
+        self.mode_cards = {}
+        for i, (key, title, desc, cmd) in enumerate((
+                ("fullscreen", t("btn.fullscreen", "Tam ekran"), t("mode.full.desc", "Bütün ekranı kaydeder"), self._reset_region),
+                ("window", t("btn.window", "Pencere"), t("mode.window.desc", "Seçilen uygulamayı kaydeder"), self._pick_window),
+                ("region", t("mode.region.title", "Özel Bölge"), t("mode.region.desc", "Ekranın bir alanını seçin"), self._pick_region))):
+            modes.columnconfigure(i, weight=1, uniform="modes")
+            card = tk.Frame(modes, bg=T["field"], cursor="hand2", highlightthickness=2,
+                            highlightbackground=T["border_soft"], highlightcolor=T["border_soft"])
+            card.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 6, 0))
+            glyph, gfont = icon_glyph(key)
+            ic = tk.Label(card, text=glyph, bg=T["field"], fg=T["fg"], font=(gfont[0], 20 if ICON_FONT_OK else 16),
+                          cursor="hand2")
+            ic.pack(pady=(14, 6))
+            tl = tk.Label(card, text=title, bg=T["field"], fg=T["fg"], font=("Segoe UI", 10, "bold"), cursor="hand2")
+            tl.pack()
+            dl = tk.Label(card, text=desc, bg=T["field"], fg=T["muted"], font=("Segoe UI", 9), wraplength=120,
+                          justify="center", cursor="hand2")
+            dl.pack(pady=(3, 14), padx=8)
+            for w in (card, ic, tl, dl):
+                w.bind("<Button-1>", lambda e, c=cmd: c())
+            self.mode_cards[key] = card
+        self.region_var.trace_add("write", lambda *a: self._sync_mode_cards())
+        self._sync_mode_cards()
 
         set_outer, sets = self._card(rec)
         set_outer.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
