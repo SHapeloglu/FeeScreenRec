@@ -2743,7 +2743,8 @@ Açıksa, Ctrl / Alt / Win ile basılan tuşlar ile Enter, Esc, F1–F12 gibi ö
 ICON_FONT_OK = False  # App açılırken yazı tipi varlığı denetlenir
 ICON_CODES = {"record": "\ue7c8", "mic": "\ue720", "camera": "\ue714", "pencil": "\ue70f", "clock": "\ue823",
               "share": "\ue72d", "folder": "\ue8b7", "keyboard": "\ue765", "help": "\ue897",
-              "fullscreen": "\ue740", "window": "\ue737", "region": "\ue7a8"}
+              "fullscreen": "\ue740", "window": "\ue737", "region": "\ue7a8",
+              "pause": "\ue769", "trim": "\ue7a8", "reveal": "\ue8da", "shot": "\ue722"}
 ICON_FALLBACK = {"record": "●", "mic": "♪", "camera": "◉", "pencil": "✎", "clock": "◷", "share": "↗",
                  "folder": "▤", "keyboard": "⌨", "help": "?", "fullscreen": "▣", "window": "▭", "region": "⬚"}
 
@@ -2753,6 +2754,34 @@ def icon_glyph(key):
     if ICON_FONT_OK and key in ICON_CODES:
         return ICON_CODES[key], ("Segoe MDL2 Assets", 11)
     return ICON_FALLBACK.get(key, ""), ("Segoe UI", 10)
+
+
+def _work_area():
+    """Ekranın kullanılabilir alanı (görev çubuğu hariç) piksel olarak: (sol, üst, sağ, alt). Windows dışında None."""
+    if sys.platform != "win32":
+        return None
+
+    class RECT(ctypes.Structure):
+        _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long), ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+
+    rect = RECT()
+    if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(rect), 0):  # SPI_GETWORKAREA
+        return rect.left, rect.top, rect.right, rect.bottom
+    return None
+
+
+def mdl2_photo(key, px, rgb):
+    """Segoe MDL2 simgesini PhotoImage olarak üretir (düğme resmi için). Font yoksa None döner."""
+    if not ICON_FONT_OK or key not in ICON_CODES:
+        return None
+    from PIL import Image, ImageDraw, ImageFont, ImageTk
+    path = os.path.join(os.environ.get("WINDIR", "C:/Windows"), "Fonts", "segmdl2.ttf")
+    if not os.path.exists(path):
+        return None
+    font = ImageFont.truetype(path, px)
+    img = Image.new("RGBA", (px, px), (0, 0, 0, 0))
+    ImageDraw.Draw(img).text((px / 2, px / 2), ICON_CODES[key], font=font, fill=rgb, anchor="mm")
+    return ImageTk.PhotoImage(img)
 
 
 def ui_scale(widget):
@@ -2778,9 +2807,20 @@ class TopNotebook(tk.Frame):
         self._tabs.pack(side="left", fill="y", padx=(12, 0))
         # Sabit içerik boyutu: sayfa değişince pencere boyutu zıplamaz
         k = ui_scale(self)
-        self.content = tk.Frame(self, bg=T["bg"], width=round(928 * k), height=round(400 * k))
-        self.content.pack(side="top", fill="both", expand=True, padx=16, pady=12)
-        self.content.pack_propagate(False)
+        # İçerik kaydırılabilir: pencere küçükse sığmayan kısım dikey kaydırmayla görülür
+        wrap = tk.Frame(self, bg=T["bg"])
+        wrap.pack(side="top", fill="both", expand=True, padx=16, pady=12)
+        self._vsb = ttk.Scrollbar(wrap, orient="vertical", command=lambda *a: self._canvas.yview(*a))
+        self._canvas = tk.Canvas(wrap, bg=T["bg"], highlightthickness=0, bd=0,
+                                 width=round(928 * k), height=round(400 * k),
+                                 yscrollcommand=lambda a, b: self._on_yscroll(a, b))
+        self._canvas.pack(side="left", fill="both", expand=True)
+        self.content = tk.Frame(self._canvas, bg=T["bg"])
+        self._win = self._canvas.create_window(0, 0, window=self.content, anchor="nw")
+        self._canvas.bind("<Configure>", lambda e: self.after_idle(self._layout))
+        self.content.bind("<Configure>", lambda e: self.after_idle(self._layout))
+        self._canvas.bind("<Enter>", lambda e: self._canvas.bind_all("<MouseWheel>", self._wheel))
+        self._canvas.bind("<Leave>", lambda e: self._canvas.unbind_all("<MouseWheel>"))
         self._pages = []  # {"frame", "row", "bar", "lbl"}
         self._current = None
         self._icons_on = True
@@ -2804,6 +2844,27 @@ class TopNotebook(tk.Frame):
                 p["icon"].pack(side="left", padx=(0, 6), before=p["lbl"])
             else:
                 p["icon"].pack_forget()
+
+    def _layout(self):
+        cw = self._canvas.winfo_width()
+        ch = self._canvas.winfo_height()
+        rh = self.content.winfo_reqheight()
+        self._canvas.itemconfigure(self._win, width=cw, height=max(ch, rh))
+        self._canvas.configure(scrollregion=(0, 0, cw, max(ch, rh)))
+        need = rh > ch
+        shown = self._vsb.winfo_ismapped()
+        if need and not shown:
+            self._vsb.pack(side="right", fill="y", before=self._canvas)
+        elif not need and shown:
+            self._vsb.pack_forget()
+            self._canvas.yview_moveto(0)
+
+    def _on_yscroll(self, first, last):
+        self._vsb.set(first, last)
+
+    def _wheel(self, event):
+        if self._vsb.winfo_ismapped():
+            self._canvas.yview_scroll(int(-event.delta / 120), "units")
 
     def add(self, frame, text="", icon=""):
         T = THEME
@@ -2852,6 +2913,7 @@ class TopNotebook(tk.Frame):
             self._paint(p, T["side"], T["fg"] if selected else T["muted"], selected)
         page["frame"].pack(in_=self.content, fill="both", expand=True)
         self._current = page["frame"]
+        self.after_idle(self._layout)  # sayfa değişince kaydırma çubuğu yeniden hesaplanır
         self.event_generate("<<NotebookTabChanged>>")
 
     def select(self):
@@ -2969,8 +3031,18 @@ class App(tk.Tk):
         ICON_FONT_OK = "Segoe MDL2 Assets" in tkfont.families(self)
         self._build_ui()
         k = ui_scale(self)  # DPI'ya göre boyut: 150% ölçekte aynı düzen sığsın
-        self.geometry(f"{round(960 * k)}x{round(580 * k)}")
-        self.minsize(round(860 * k), round(520 * k))
+        w, h = round(960 * k), round(580 * k)
+        mw, mh = round(860 * k), round(520 * k)
+        area = _work_area()  # ekranın kullanılabilir alanına sığdır (görev çubuğu hariç)
+        x = y = 40
+        if area:
+            left, top, right, bottom = area
+            aw, ah = right - left, bottom - top
+            w, h = min(w, aw - 20), min(h, ah - 48)  # başlık çubuğu (~31 px) ve kenarlık için pay
+            mw, mh = min(mw, w), min(mh, h)
+            x, y = left + max(0, (aw - w) // 2), top  # üstten hizalı: alt çubuk görev çubuğunun üstünde kalır
+        self.geometry(f"{w}x{h}+{x}+{y}")
+        self.minsize(mw, mh)
         self.after(150, lambda: _dark_titlebar(self))  # pencere oluştuktan sonra koyu başlık çubuğu
         self._register_hotkeys()
         self._setup_tray()
@@ -3007,18 +3079,34 @@ class App(tk.Tk):
         ttk.Label(status_row, textvariable=self.status_var, style="Dock.Muted.TLabel").pack(side="left")
         dock_in = tk.Frame(dock, bg=T["side"])
         dock_in.pack(fill="x", padx=16, pady=(6, 10))
-        self.start_btn = ttk.Button(dock_in, text=t("btn.start", "● Kaydı Başlat") + self._hk_suffix("start"),
-                                    command=self.toggle_record, style="Accent.TButton")
+        self._dock_imgs = []  # PhotoImage'ler çöp toplayıcıya gitmesin diye burada tutulur
+
+        def dock_text(text):
+            return re.sub(r"^\S+\s+", "", text) if ICON_FONT_OK else text
+
+        def dock_btn(key, text, **kw):
+            img = mdl2_photo(key, round(16 * ui_scale(self)), (230, 230, 230))
+            if img is not None:
+                self._dock_imgs.append(img)
+                kw.update(image=img, compound="left")
+            return dock_text(text) if img is not None else text, kw
+
+        txt, kw = dock_btn("record", t("btn.start", "● Kaydı Başlat") + self._hk_suffix("start"))
+        self.start_btn = ttk.Button(dock_in, text=txt, command=self.toggle_record, style="Accent.TButton", **kw)
         self.start_btn.pack(side="left", ipady=6)
-        self.pause_btn = ttk.Button(dock_in, text=t("btn.pause", "❚❚ Duraklat") + self._hk_suffix("pause"),
-                                    command=self.toggle_pause, state="disabled")
+        txt, kw = dock_btn("pause", t("btn.pause", "❚❚ Duraklat") + self._hk_suffix("pause"))
+        self.pause_btn = ttk.Button(dock_in, text=txt, command=self.toggle_pause, state="disabled", **kw)
         self.pause_btn.pack(side="left", padx=(8, 0))
         tk.Label(dock_in, text="●", bg=T["side"], fg=T["accent"], font=("Segoe UI", 11)).pack(side="left", padx=(18, 6))
         self.time_lbl = ttk.Label(dock_in, textvariable=self.time_var, style="Dock.Time.TLabel")
         self.time_lbl.pack(side="left")
-        ttk.Button(dock_in, text=t("btn.shot", "📷 Görüntü"), command=self.take_screenshot).pack(side="right", padx=(6, 0))
-        ttk.Button(dock_in, text=t("btn.reveal", "📂 Gezgin'de göster"), command=self._reveal_last).pack(side="right", padx=(6, 0))
-        ttk.Button(dock_in, text=t("btn.edit", "✂ Kırp..."), width=10, command=self._open_trim).pack(side="right", padx=(6, 0))
+        for key, text, cmd, extra in (
+                ("shot", t("btn.shot", "📷 Görüntü"), self.take_screenshot, {}),
+                ("reveal", t("btn.reveal", "📂 Gezgin'de göster"), self._reveal_last, {}),
+                ("trim", t("btn.edit", "✂ Kırp..."), self._open_trim, {"width": 10})):
+            txt, kw = dock_btn(key, text)
+            kw.update(extra)
+            ttk.Button(dock_in, text=txt, command=cmd, **kw).pack(side="right", padx=(6, 0))
 
         nb = TopNotebook(root)
         nb.pack(fill="both", expand=True)
