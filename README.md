@@ -1,5 +1,9 @@
 # FeeScreenRec
 
+Ücretsiz, filigransız, süre sınırsız: kaydet ve aynı yerde düzenle.
+
+Ekranını, bilgisayar sesini ve istersen mikrofonunu tek bir MP4'e kaydet. Sonra aynı uygulamada kırp, birleştir, bulanıklaştır, metin ve ok ekle, tıklamalara otomatik zoom uygula ya da GIF'e çevir.
+
 Windows için ekran ve ses kaydedici. Ekranı, bilgisayardan çıkan sesi (sistem sesi) ve isteğe bağlı mikrofonu aynı anda kaydeder; isteğe bağlı olarak web kamerası görüntüsü ve ekran üzerine çizim ekler. Çıktı tek bir MP4 dosyasıdır.
 
 ## İçindekiler
