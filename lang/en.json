@@ -226,5 +226,10 @@
   "mode.full.desc": "Records the whole screen",
   "mode.window.desc": "Records the selected app",
   "mode.region.desc": "Select an area of the screen",
-  "mode.region.title": "Custom area"
+  "mode.region.title": "Custom area",
+  "drive.partial": "Permission could not be given to these addresses (the file was uploaded and the link was still copied):\n{bad}",
+  "tmp.title": "Temporary files",
+  "tmp.ask": "{n} leftover temporary item(s) from an error ({mb:.1f} MB).\nDelete them?",
+  "tmp.done": "Temporary files deleted.",
+  "upd.progress": "Downloading update... %{p}"
 }

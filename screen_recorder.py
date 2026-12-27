@@ -232,7 +232,7 @@ DRAW_COLORS = {
     "Beyaz": ("#ffffff", (255, 255, 255)),
 }
 DEFAULT_COLOR = "Kırmızı"
-APP_VERSION = "1.9.0"  # kurulum dosyası adı ve pencere başlığı bu değeri kullanır
+APP_VERSION = "1.9.1"  # kurulum dosyası adı ve pencere başlığı bu değeri kullanır
 STROKE_WIDTHS = {"İnce": 2, "Orta": 4, "Kalın": 8}  # çizgi kalınlıkları (piksel)
 DEFAULT_STROKE = "Orta"
 
@@ -1134,43 +1134,125 @@ def parse_emails(text):
     return emails
 
 
-def _drive_token_path():
+def _data_dir():
     folder = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "EkranSesKaydedici")
     os.makedirs(folder, exist_ok=True)
-    return os.path.join(folder, "drive_token.json")
+    return folder
+
+
+GOOGLE_AUTH_DEFAULTS = {"auth_uri": "https://accounts.google.com/o/oauth2/auth",
+                        "token_uri": "https://oauth2.googleapis.com/token",
+                        "redirect_uris": ["http://localhost"]}
+
+
+def google_client_path():
+    return os.path.join(_data_dir(), "google_client.json")
+
+
+def google_client_config():
+    """OAuth istemcisi. Önce google_client.json (Google Cloud'dan indirilen 'Masaüstü uygulaması' dosyası),
+    yoksa koddaki sabitler. Hiçbiri yoksa None."""
+    path = google_client_path()
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        cfg = data.get("installed")
+        if not cfg or not cfg.get("client_id") or not cfg.get("client_secret"):
+            raise ValueError("google_client.json içinde 'installed' bölümünde client_id ve client_secret olmalı.")
+        return {**GOOGLE_AUTH_DEFAULTS, **cfg}
+    if GOOGLE_CLIENT_ID:
+        return {**GOOGLE_AUTH_DEFAULTS, "client_id": GOOGLE_CLIENT_ID, "client_secret": GOOGLE_CLIENT_SECRET}
+    return None
+
+
+class _DataBlob(ctypes.Structure):
+    _fields_ = [("cbData", ctypes.wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
+
+
+def dpapi_protect(data):
+    """Veriyi Windows DPAPI ile şifreler: yalnızca bu Windows kullanıcısı çözebilir."""
+    return _dpapi(data, protect=True)
+
+
+def dpapi_unprotect(data):
+    return _dpapi(data, protect=False)
+
+
+def _dpapi(data, protect):
+    if sys.platform != "win32":
+        raise RuntimeError("DPAPI yalnızca Windows'ta kullanılabilir.")
+    buf = ctypes.create_string_buffer(data, len(data))  # çağrı bitene kadar yaşamalı
+    blob_in = _DataBlob(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
+    blob_out = _DataBlob()
+    fn = ctypes.windll.crypt32.CryptProtectData if protect else ctypes.windll.crypt32.CryptUnprotectData
+    if not fn(ctypes.byref(blob_in), None, None, None, None, 0, ctypes.byref(blob_out)):
+        raise ctypes.WinError()
+    try:
+        return ctypes.string_at(blob_out.pbData, blob_out.cbData)
+    finally:
+        ctypes.windll.kernel32.LocalFree(blob_out.pbData)
+
+
+def _drive_token_path():
+    return os.path.join(_data_dir(), "drive_token.bin")  # DPAPI ile şifreli
+
+
+def _load_drive_token():
+    from google.oauth2.credentials import Credentials
+    path = _drive_token_path()
+    if os.path.exists(path):
+        with open(path, "rb") as f:
+            info = json.loads(dpapi_unprotect(f.read()).decode("utf-8"))
+        return Credentials.from_authorized_user_info(info, DRIVE_SCOPES)
+    legacy = os.path.join(_data_dir(), "drive_token.json")  # eski sürümün düz metin dosyası: taşınır, silinir
+    if os.path.exists(legacy):
+        creds = Credentials.from_authorized_user_file(legacy, DRIVE_SCOPES)
+        _save_drive_token(creds)
+        os.remove(legacy)
+        return creds
+    return None
+
+
+def _save_drive_token(creds):
+    tmp = _drive_token_path() + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(dpapi_protect(creds.to_json().encode("utf-8")))
+    os.replace(tmp, _drive_token_path())
+
+
+def drive_setup_hint():
+    return ("Google istemci dosyası bulunamadı. Google Cloud'da oluşturduğunuz 'Masaüstü uygulaması' "
+            "OAuth dosyasını şu adla kaydedin:\n" + google_client_path())
 
 
 def drive_credentials():
     """Kayıtlı oturumu kullanır ya da yeniler; gerekirse tarayıcıda Google girişi başlatır."""
-    from google.oauth2.credentials import Credentials
     from google.auth.transport.requests import Request
     from google_auth_oauthlib.flow import InstalledAppFlow
 
-    token_path = _drive_token_path()
-    creds = None
-    if os.path.exists(token_path):
-        creds = Credentials.from_authorized_user_file(token_path, DRIVE_SCOPES)
+    cfg = google_client_config()
+    if cfg is None:
+        raise RuntimeError(drive_setup_hint())
+    creds = _load_drive_token()
     if creds and creds.valid:
         return creds
     if creds and creds.expired and creds.refresh_token:
-        creds.refresh(Request())
-    else:
-        client = {"installed": {
-            "client_id": GOOGLE_CLIENT_ID, "client_secret": GOOGLE_CLIENT_SECRET,
-            "auth_uri": "https://accounts.google.com/o/oauth2/auth",
-            "token_uri": "https://oauth2.googleapis.com/token",
-            "redirect_uris": ["http://localhost"]}}
-        flow = InstalledAppFlow.from_client_config(client, DRIVE_SCOPES)
+        try:
+            creds.refresh(Request())
+        except Exception:
+            creds = None  # yenileme reddedildi (ör. iptal edilmiş erişim): yeniden giriş
+    if not (creds and creds.valid):
+        flow = InstalledAppFlow.from_client_config({"installed": cfg}, DRIVE_SCOPES)
         creds = flow.run_local_server(port=0)
-    with open(token_path, "w", encoding="utf-8") as f:
-        f.write(creds.to_json())
+    _save_drive_token(creds)
     return creds
 
 
 def upload_and_share(service, path, share_emails, progress=None):
-    """Dosyayı Drive'a yükler ve yalnızca verilen adreslere okuma izni verir. Bağlantıyı döndürür.
+    """Dosyayı Drive'a yükler ve yalnızca verilen adreslere okuma izni verir.
 
-    'anyone' izni verilmez: bağlantıyı herkes değil, yalnızca listedeki Google hesapları açabilir.
+    'anyone' izni verilmez. Dönüş: (bağlantı, izin verilemeyen adresler [(adres, hata)]).
+    Bir adresin izni başarısız olsa da yüklenen dosyanın bağlantısı döndürülür.
     """
     from googleapiclient.http import MediaFileUpload
 
@@ -1183,11 +1265,15 @@ def upload_and_share(service, path, share_emails, progress=None):
         if status and progress:
             progress(status.progress())
     file_id = response["id"]
+    failed = []
     for email in share_emails:
-        service.permissions().create(
-            fileId=file_id, body={"type": "user", "role": "reader", "emailAddress": email},
-            sendNotificationEmail=True, fields="id").execute()
-    return response.get("webViewLink")
+        try:
+            service.permissions().create(
+                fileId=file_id, body={"type": "user", "role": "reader", "emailAddress": email},
+                sendNotificationEmail=True, fields="id").execute()
+        except Exception as e:
+            failed.append((email, str(e)))
+    return response.get("webViewLink"), failed
 
 
 def drive_upload(path, share_emails, progress=None):
@@ -1231,16 +1317,24 @@ def fetch_update_info(url, timeout=10):
     return check_manifest(info)
 
 
-def download_update(info, dst, timeout=60):
-    """Kurulum dosyasını indirir; SHA-256 özeti tutmazsa dosyayı siler ve ValueError verir."""
+def download_update(info, dst, timeout=60, progress=None):
+    """Kurulum dosyasını indirir; SHA-256 özeti tutmazsa dosyayı siler ve ValueError verir.
+
+    progress(indirilen_bayt, toplam_bayt) çağrılır (toplam bilinmiyorsa 0). Arka plan iş parçacığında çalışır.
+    """
     h = hashlib.sha256()
     with urllib.request.urlopen(info["url"], timeout=timeout) as r, open(dst, "wb") as f:
+        total = int(r.headers.get("Content-Length") or 0)
+        done = 0
         while True:
             chunk = r.read(1 << 16)
             if not chunk:
                 break
             f.write(chunk)
             h.update(chunk)
+            done += len(chunk)
+            if progress:
+                progress(done, total)
     if h.hexdigest() != str(info["sha256"]).lower():
         os.remove(dst)
         raise ValueError("İndirilen dosyanın özeti eşleşmiyor; kurulum iptal edildi.")
@@ -2961,6 +3055,39 @@ def build_help_tab(frame):
     show(0)
 
 
+TEMP_PREFIXES = ("screenrec_", "fsr_fx_", "fsr_pv_")  # tempfile.mkdtemp önekleri (kayıt, efekt, önizleme)
+
+
+def leftover_temp_items():
+    """Uygulamanın geçici klasör ve dosyaları (kayıt, efekt önizlemesi, GIF). Bulunamazsa boş liste."""
+    base = tempfile.gettempdir()
+    try:
+        names = os.listdir(base)
+    except OSError:
+        return []
+    items = []
+    for name in names:
+        p = os.path.join(base, name)
+        if os.path.isdir(p) and name.startswith(TEMP_PREFIXES):
+            items.append(p)
+        elif os.path.isfile(p) and name.startswith("feescreenrec_gif_") and name.endswith(".mp4"):
+            items.append(p)
+    return items
+
+
+def item_size(path):
+    if os.path.isfile(path):
+        return os.path.getsize(path)
+    total = 0
+    for root, _dirs, files in os.walk(path):
+        for f in files:
+            try:
+                total += os.path.getsize(os.path.join(root, f))
+            except OSError:
+                pass
+    return total
+
+
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
@@ -3351,12 +3478,19 @@ class App(tk.Tk):
         if not path or not os.path.exists(path):
             messagebox.showinfo(t("title.info", "Bilgi"), t("info.nothing_up", "Yüklenecek kayıt yok. Önce bir kayıt yapın."))
             return
-        if not GOOGLE_CLIENT_ID:
-            messagebox.showinfo(t("title.info", "Bilgi"), t("drive.disabled", "Google Drive bağlantısı bu sürümde yapılandırılmamış."))
+        try:
+            cfg = google_client_config()
+        except ValueError as e:
+            messagebox.showerror(t("title.error", "Hata"), str(e))
             return
+        if cfg is None:
+            messagebox.showinfo(t("title.info", "Bilgi"), drive_setup_hint())
+            return
+        # Son kullanılan adresler önerilir: tek tıkla yeniden paylaşım için bir kez Tamam demek yeter.
         raw = simpledialog.askstring(
             t("drive.ask_title", "Paylaşılacak kişiler"),
-            t("drive.ask_prompt", "Bağlantıyı açabilecek Google e-posta adreslerini yazın\n(virgülle ayırın):"), parent=self)
+            t("drive.ask_prompt", "Bağlantıyı açabilecek Google e-posta adreslerini yazın\n(virgülle ayırın):"),
+            initialvalue=get_setting("drive_emails", ""), parent=self)
         if not raw:
             return
         try:
@@ -3364,12 +3498,13 @@ class App(tk.Tk):
         except ValueError as e:
             messagebox.showerror(t("title.error", "Hata"), str(e))
             return
+        set_setting("drive_emails", ", ".join(emails))
 
         result = {}
 
         def worker():
             try:
-                result["link"] = drive_upload(path, emails)
+                result["link"], result["failed"] = drive_upload(path, emails)
             except Exception as e:
                 result["error"] = e
 
@@ -3390,10 +3525,36 @@ class App(tk.Tk):
         self.clipboard_clear()
         self.clipboard_append(link)
         self.status_var.set(t("drive.done_status", "Drive'a yüklendi; bağlantı panoya kopyalandı."))
-        messagebox.showinfo(
-            t("title.ok", "Tamam"),
-            t("drive.done", "Yüklendi. Bağlantı panoya kopyalandı:\n{link}\n\n").format(link=link) +
-            t("drive.only", "Yalnızca şu hesaplar açabilir: {emails}").format(emails=', '.join(emails)))
+        text = (t("drive.done", "Yüklendi. Bağlantı panoya kopyalandı:\n{link}\n\n").format(link=link) +
+                t("drive.only", "Yalnızca şu hesaplar açabilir: {emails}").format(
+                    emails=', '.join(e for e in emails if e not in dict(result.get("failed", [])))))
+        if result.get("failed"):
+            bad = "\n".join(f"{e}: {err}" for e, err in result["failed"])
+            text += "\n\n" + t("drive.partial", "Şu adreslere izin verilemedi (dosya yüklendi, bağlantı yine de kopyalandı):\n{bad}").format(bad=bad)
+            messagebox.showwarning(t("title.ok", "Tamam"), text)
+        else:
+            messagebox.showinfo(t("title.ok", "Tamam"), text)
+
+    def _offer_temp_cleanup(self):
+        """Hata sonrası kalan geçici dosyaları listeler ve yalnızca kullanıcı onaylarsa siler."""
+        items = leftover_temp_items()
+        if not items:
+            return
+        size = sum(item_size(p) for p in items)
+        if not messagebox.askyesno(
+                t("tmp.title", "Geçici dosyalar"),
+                t("tmp.ask", "Hatadan kalan {n} geçici öğe ({mb:.1f} MB) var.\nSilinsin mi?").format(
+                    n=len(items), mb=size / (1024 * 1024)), parent=self):
+            return
+        for p in items:
+            if os.path.isdir(p):
+                shutil.rmtree(p, ignore_errors=True)
+            else:
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+        self.status_var.set(t("tmp.done", "Geçici dosyalar temizlendi."))
 
     def _pick_window(self):
         pick = WindowPicker(self)
@@ -3692,6 +3853,7 @@ class App(tk.Tk):
         except Exception as e:
             self.recorder = None
             messagebox.showerror(t("title.error", "Hata"), t("err.start", "Kayıt başlatılamadı:\n{e}").format(e=e))
+            self._offer_temp_cleanup()
             return
 
         self.start_btn.config(text=t("btn.stop", "■ Durdur") + self._hk_suffix("start"))
@@ -3756,13 +3918,32 @@ class App(tk.Tk):
                 t("upd.offer2", "İndirilip kurulsun mu? Uygulama kurulum sırasında kapanır.")):
             return
         dst = os.path.join(tempfile.gettempdir(), f"EkranSesKaydedici-Setup-{info['version']}.exe")
+        result = {}
+
+        def worker():
+            try:
+                download_update(info, dst, progress=lambda d, n: result.update(done=d, total=n))
+                result["ok"] = True
+            except Exception as e:
+                result["error"] = e
+
         self.status_var.set(t("upd.downloading", "Güncelleme indiriliyor..."))
-        self.update()
-        try:
-            download_update(info, dst)
-        except Exception as e:
+        th = threading.Thread(target=worker, daemon=True)
+        th.start()
+        self._wait_update(th, result, dst)
+
+    def _wait_update(self, th, result, dst):
+        """İndirme sürerken pencere serbest kalır; ilerleme durum çubuğunda gösterilir."""
+        if th.is_alive():
+            total = result.get("total") or 0
+            if total:
+                pct = int(result.get("done", 0) * 100 / total)
+                self.status_var.set(t("upd.progress", "Güncelleme indiriliyor... %{p}").format(p=pct))
+            self.after(300, lambda: self._wait_update(th, result, dst))
+            return
+        if "error" in result:
             self.status_var.set(t("upd.fail_status", "Güncelleme indirilemedi."))
-            messagebox.showerror(t("title.error", "Hata"), t("upd.failed", "Güncelleme indirilemedi:\n{e}").format(e=e))
+            messagebox.showerror(t("title.error", "Hata"), t("upd.failed", "Güncelleme indirilemedi:\n{e}").format(e=result["error"]))
             return
         subprocess.Popen([dst, "/SILENT", "/NORESTART"])
         self._quit_app()
@@ -3854,6 +4035,7 @@ class App(tk.Tk):
         except Exception as e:
             self.status_var.set(t("status.error", "Hata oluştu"))
             messagebox.showerror(t("title.error", "Hata"), t("err.save", "Kayıt kaydedilemedi:\n{e}\n\nGeçici dosyalar: {tmp}").format(e=e, tmp=rec.tmpdir))
+            self._offer_temp_cleanup()
         self.start_btn.config(text=t("btn.start", "● Kaydı Başlat") + self._hk_suffix("start"), state="normal")
         self.pause_btn.config(text=t("btn.pause", "❚❚ Duraklat") + self._hk_suffix("pause"))
         self.time_var.set("00:00:00")
