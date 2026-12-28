@@ -2249,8 +2249,16 @@ class DrawOverlay(tk.Toplevel):
     def _focus(self):
         """Odağı katmana verir (tuş kısayolları için) ve araç çubuğunu üstte tutar."""
         self.focus_force()
+        self._lift_controls()
+
+    def _lift_controls(self):
+        """Katmana tıklanınca katman öne gelir; araç ve kontrol çubukları altında kalırsa
+        saydamlıktan görünür ama tıklanamaz. Bu yüzden ikisi de yeniden üste alınır."""
         if getattr(self, "toolbar", None) is not None:
             self.toolbar.lift()
+        chrome = getattr(self.master, "chrome", None)
+        if chrome is not None:
+            chrome.lift()
 
     def _on_key(self, e):
         """1-5: renk, P/A/R/T: araç. Metin yazılırken tuşlar kutuya gider, burada yorumlanmaz."""
@@ -2321,8 +2329,7 @@ class DrawOverlay(tk.Toplevel):
             self.canvas.create_rectangle(x0, y0, x1, y1, outline=color, width=width, tags=tags)
 
     def _begin(self, e):
-        if self.toolbar is not None:
-            self.toolbar.lift()  # katmana tıklanınca araç çubuğu altta kalmasın
+        self._lift_controls()
         if self.tool == "text":
             self._start_text(e)
             return
@@ -2758,7 +2765,11 @@ class RegionSelector(tk.Toplevel):
         self.canvas.bind("<ButtonPress-1>", self._press)
         self.canvas.bind("<B1-Motion>", self._drag)
         self.canvas.bind("<ButtonRelease-1>", self._release)
+        self.canvas.bind("<ButtonPress-3>", lambda e: self.destroy())
         self.bind("<Escape>", lambda e: self.destroy())
+        self.canvas.create_text(mon["width"] // 2, 40, fill="white", font=("Segoe UI", 16, "bold"),
+                                text=t("region.hint", "Alanı sürükleyerek seçin. İptal: Esc veya sağ tık"))
+        self.update_idletasks()
         self.focus_force()
 
     def _press(self, e):
