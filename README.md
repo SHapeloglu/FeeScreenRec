@@ -354,6 +354,10 @@ pyinstaller --onedir --windowed --name screen_recorder --add-data "lang;lang" --
 - Kurulum dosyası imzasızdır.
 - Uygulamanın iç dosya adları (`screen_recorder.exe`, `%LOCALAPPDATA%\EkranSesKaydedici`) önceki sürümlerle uyum için değiştirilmedi; yalnızca görünen ad FeeScreenRec oldu.
 
+## Lisans
+
+FeeScreenRec özgür yazılımdır ve [GNU GPL sürüm 3](LICENSE) ile lisanslanmıştır. Kullanabilir, inceleyebilir, değiştirebilir ve paylaşabilirsiniz; dağıttığınız değiştirilmiş sürümler de aynı lisansla ve kaynak koduyla paylaşılmalıdır. Program hiçbir garanti vermeden sunulur. Pakette yer alan bileşenler ve lisansları: [THIRD_PARTY.md](THIRD_PARTY.md).
+
 ## Teşekkür
 
 Duraklat/devam, bölge seçimi ve genel kısayol fikirleri [MusaibShaikh/Screen-Recorder](https://github.com/MusaibShaikh/Screen-Recorder) (MIT lisanslı) projesinden esinlenmiştir. Kod bu projeden kopyalanmadı; kendi uygulamamıza göre yeniden yazıldı.
