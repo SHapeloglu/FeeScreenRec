@@ -17,7 +17,6 @@ Fikirler MusaibShaikh/Screen-Recorder, Emony088/wasapi_recorder ve AIgrator/Scre
 import os
 import sys
 import time
-import wave
 import shutil
 import tempfile
 import threading
@@ -498,29 +497,37 @@ def draw_annotations(frame, annotations, left, top):
     return frame
 
 
-def write_wav(path, data, rate, channels):
-    with wave.open(path, "wb") as wf:
-        wf.setnchannels(channels)
-        wf.setsampwidth(SAMPLE_BYTES)
-        wf.setframerate(rate)
-        wf.writeframes(data)
-
-
 class AudioTrack:
-    """Gelen ses parçalarını kayıt saatine göre yerleştirir.
+    """Gelen ses parçalarını kayıt saatine göre yerleştirir ve diske yazar.
 
     Loopback gibi cihazlar sessizlikte veri göndermez; aradaki boşluklar
     sıfırla doldurulur, böylece ses ile video senkron kalır.
+
+    Ses bellekte biriktirilmez: ham s16le olarak path dosyasına yazılır. Böylece bellek kullanımı
+    kayıt süresiyle artmaz ve WAV biçiminin 4 GB sınırı (48 kHz stereo için ~6 saat) uygulanmaz.
     """
 
-    def __init__(self, name, rate, channels):
+    def __init__(self, name, rate, channels, path):
         self.name = name
         self.rate = rate
         self.channels = channels
+        self.path = path
         self.frame_bytes = SAMPLE_BYTES * channels
-        self.buf = bytearray()
+        self.frames = 0  # dosyaya yazılan örnek sayısı
+        self.error = None  # ilk yazma hatası (ör. disk dolu); sonrasında veri yazılmaz
         self.lock = threading.Lock()
         self.level = 0.0  # son parçanın tepe seviyesi (0..1), gösterge için
+        self._file = open(path, "wb", buffering=1 << 18)
+
+    def _pad(self, frames):
+        """Dosyaya sessizlik yazar; uzun boşluklar parça parça yazılır."""
+        left = frames * self.frame_bytes
+        zeros = bytes(min(left, 1 << 20))
+        while left > 0:
+            n = min(left, len(zeros))
+            self._file.write(zeros[:n])
+            left -= n
+        self.frames += frames
 
     def push(self, data, now):
         """now: kayıt saati (duraklama süresi düşülmüş), saniye cinsinden."""
@@ -528,20 +535,39 @@ class AudioTrack:
         samples = np.frombuffer(data, dtype=np.int16)
         self.level = float(np.abs(samples.astype(np.int32)).max()) / 32768.0 if samples.size else 0.0
         with self.lock:
-            end = int(now * self.rate)
-            have = len(self.buf) // self.frame_bytes
-            start = max(end - frames, have)
-            if start > have:
-                self.buf.extend(bytes((start - have) * self.frame_bytes))
-            self.buf.extend(data)
+            if self.error is not None or self._file.closed:
+                return
+            try:
+                gap = int(now * self.rate) - frames - self.frames
+                if gap > 0:
+                    self._pad(gap)
+                self._file.write(data)
+                self.frames += frames
+            except OSError as e:
+                self.error = e
 
     def finish(self, duration):
+        """Sesi video süresine kadar sessizlikle tamamlar, dosyayı kapatır ve yolunu döndürür."""
         with self.lock:
-            total = int(duration * self.rate)
-            have = len(self.buf) // self.frame_bytes
-            if total > have:
-                self.buf.extend(bytes((total - have) * self.frame_bytes))
-            return bytes(self.buf)
+            try:
+                if self.error is None:
+                    missing = int(duration * self.rate) - self.frames
+                    if missing > 0:
+                        self._pad(missing)
+                self._file.close()
+            except OSError as e:
+                self.error = self.error or e
+        if self.error is not None:
+            raise RuntimeError(f"Ses diske yazılamadı: {self.error}")
+        return self.path
+
+    def close(self):
+        """Dosyayı tamamlamadan kapatır (hata yolunda; açık dosya Windows'ta silinemez)."""
+        with self.lock:
+            try:
+                self._file.close()
+            except OSError:
+                pass
 
 
 class Recorder:
@@ -653,7 +679,11 @@ class Recorder:
                 label = key_label(held, vk)
                 if label:
                     img, alpha = render_text(label, (255, 255, 255), size=28)
-                    self.keys.append((self.clock(), img, alpha, label))
+                    now = self.clock()
+                    self.keys.append((now, img, alpha, label))
+                    # Süresi geçen rozetler atılır; uzun kayıtlarda görüntüleri bellekte birikmez.
+                    while now - self.keys[0][0] > KEY_DURATION:
+                        self.keys.pop(0)
             was = down
             time.sleep(0.005)
 
@@ -722,6 +752,8 @@ class Recorder:
                     self._open_mic()
         except Exception:
             self._cleanup_audio()
+            for track in self.tracks:
+                track.close()
             self.ff.kill()
             self.stop_event.set()
             if self.cam is not None:
@@ -747,13 +779,16 @@ class Recorder:
         dev = self.pa.get_default_wasapi_loopback()
         rate = int(dev["defaultSampleRate"])
         ch = int(dev["maxInputChannels"])
-        self._open_stream(dev, rate, ch, AudioTrack("system", rate, ch))
+        self._open_stream(dev, rate, ch, self._new_track("system", rate, ch))
 
     def _open_mic(self):
         dev = self.pa.get_default_input_device_info()
         rate = int(dev["defaultSampleRate"])
         ch = max(1, min(2, int(dev["maxInputChannels"])))
-        self._open_stream(dev, rate, ch, AudioTrack("mic", rate, ch))
+        self._open_stream(dev, rate, ch, self._new_track("mic", rate, ch))
+
+    def _new_track(self, name, rate, ch):
+        return AudioTrack(name, rate, ch, os.path.join(self.tmpdir, f"{name}.pcm"))
 
     def _open_stream(self, dev, rate, ch, track):
         def callback(in_data, frame_count, time_info, status):
@@ -854,6 +889,8 @@ class Recorder:
         self.ff.wait()
 
         if self.video_error:
+            for track in self.tracks:
+                track.close()
             raise RuntimeError(f"Video kaydı hatası: {self.video_error}")
 
         self._mux(duration)
@@ -881,15 +918,14 @@ class Recorder:
             shutil.move(self.video_tmp, self.out_path)
             return
 
-        wavs = []
-        for track in self.tracks:
-            path = os.path.join(self.tmpdir, f"{track.name}.wav")
-            write_wav(path, track.finish(duration), track.rate, track.channels)
-            wavs.append(path)
-
         cmd = [ffmpeg_exe(), "-y", "-loglevel", "error", "-i", self.video_tmp]
-        for w in wavs:
-            cmd += ["-i", w]
+        try:
+            for track in self.tracks:
+                cmd += ["-f", "s16le", "-ar", str(track.rate), "-ac", str(track.channels),
+                        "-i", track.finish(duration)]
+        finally:
+            for track in self.tracks:
+                track.close()
 
         n = len(self.tracks)
         parts = []
