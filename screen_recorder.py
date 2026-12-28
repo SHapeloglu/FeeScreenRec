@@ -570,6 +570,23 @@ class AudioTrack:
                 pass
 
 
+def keep_awake(on):
+    """Windows'un ekranı kapatmasını ve uykuya geçmesini engeller (on=True) ya da serbest bırakır.
+
+    İstek çağıran iş parçacığına bağlıdır: aynı iş parçacığından bırakılmalıdır; iş parçacığı biterse
+    Windows isteği kendiliğinden kaldırır. Ekran kapanırsa ekran yakalama siyah kare verebilir.
+    """
+    if sys.platform != "win32":
+        return
+    flags = 0x80000000  # ES_CONTINUOUS
+    if on:
+        flags |= 0x00000001 | 0x00000002  # ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
+    fn = ctypes.windll.kernel32.SetThreadExecutionState
+    fn.argtypes = [ctypes.c_uint]
+    fn.restype = ctypes.c_uint
+    fn(flags)
+
+
 class Recorder:
     def __init__(self, monitor_index, fps, use_system, use_mic, out_path, region=None, window_hwnd=None,
                  cam_index=None,
@@ -828,6 +845,7 @@ class Recorder:
     def _video_loop(self):
         """Kayıt saatine göre sabit fps'te kare yazar (yavaşsa kareyi tekrarlar)."""
         try:
+            keep_awake(True)  # kullanıcı fareye dokunmasa da kayıt boyunca ekran açık kalır
             with mss.MSS() as sct:
                 while not self.stop_event.is_set():
                     if self.paused:
@@ -858,6 +876,8 @@ class Recorder:
                         time.sleep(0.003)
         except Exception as e:  # ffmpeg kapandıysa vs.
             self.video_error = e
+        finally:
+            keep_awake(False)
 
     # ------------------------------------------------------------------ stop
     def stop(self, gains=None):
